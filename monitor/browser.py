@@ -71,10 +71,14 @@ def run(shop: Shop) -> Result:
                     if r.status >= 400 and urlparse(r.url).hostname == shop_host else None)
 
             js_total, banner = 0, None
+            gewicht = [0]
+            page.on("response", lambda r: gewicht.__setitem__(0, gewicht[0] + int(r.headers.get("content-length") or 0)))
+            mess = []   # (pfad, lcp_s, mb, überbreite_px, kleine_tippflächen)
             for path in bc.get("pages", []):
                 errors.clear(); failed.clear()
                 url = shop.url(path)
                 try:
+                    gewicht[0] = 0
                     t0 = time.time()
                     page.goto(url, wait_until="load", timeout=45000)
                     load_s = time.time() - t0
@@ -82,6 +86,8 @@ def run(shop: Shop) -> Result:
                     if banner is None:
                         banner = closed
                     lcp = (page.evaluate(LCP_JS) or 0) / 1000
+                    extra = page.evaluate(LAYOUT_JS) or {}
+                    mess.append((path, lcp, gewicht[0] / 1e6, extra.get("ueber", 0), extra.get("klein", 0)))
                 except Exception as e:  # noqa: BLE001
                     res.add("HOCH", "Browser", f"[{label}] Seite lädt nicht im Browser", url, str(e)[:200])
                     continue
@@ -102,15 +108,168 @@ def run(shop: Shop) -> Result:
             res.step("17" + sfx, f"Keine JavaScript-Fehler ({label})", js_total == 0,
                      f"{js_total} Fehler auf {len(bc.get('pages', []))} Seiten" if js_total else "keine Fehler")
 
+            _messwerte(shop, res, bc, label, sfx, mess)
+            if sfx == "d":
+                _a11y(shop, res, page, bc)
             _menu_test(shop, res, page, bc, label, sfx)
             _mehr_laden(shop, res, page, bc, label, sfx)
             _wishlist_test(shop, res, page, bc, label, sfx)
             _buy_test(shop, res, page, bc, label, sfx)
             ctx.close()
+        try:
+            _consent_test(browser, shop, res, bc)
+        except Exception as e:  # noqa: BLE001
+            res.check("R05", None, f"Test abgebrochen: {type(e).__name__}: {e}"[:160])
         browser.close()
 
-    _pagespeed(shop, res)
+    _pagespeed(shop, res, bc)
     return res
+
+
+LAYOUT_JS = """
+() => {
+  const w = window.innerWidth;
+  const ueber = Math.max(0, document.documentElement.scrollWidth - w);
+  let klein = 0;
+  for (const e of document.querySelectorAll('a[href], button')) {
+    const r = e.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0 || r.top > 3000 || r.bottom < 0) continue;
+    const st = getComputedStyle(e);
+    if (st.visibility === 'hidden' || st.display === 'none') continue;
+    if (r.width < 24 || r.height < 24) klein++;
+  }
+  return {ueber, klein};
+}
+"""
+
+TRACKER = ("google-analytics.com", "analytics.google.com", "doubleclick.net", "googleadservices.com", "googlesyndication.com",
+           "facebook.com/tr", "connect.facebook.net", "tiktok.com", "pinterest.com", "pinimg.com/ct", "hotjar.com", "clarity.ms",
+           "bing.com/action", "bat.bing.com", "klaviyo.com", "criteo.", "awin1.com", "snapchat.com", "linkedin.com/px")
+TRACK_COOKIES = ("_ga", "_gid", "_gcl_", "_fbp", "_fbc", "_ttp", "_uetsid", "_uetvid", "_hj", "_clck", "_pin_")
+
+
+def _messwerte(shop, res, bc, label, sfx, mess):
+    """Ladezeit (LCP im Testbrowser), Seitengewicht, Querscrollen und kleine Tipp-Flächen je Gerät."""
+    if not mess:
+        return
+    name = lambda p: "Startseite" if p.rstrip("/") == shop.locale.rstrip("/") else p.rstrip("/").rsplit("/", 1)[-1][:28]
+    lcp_max = max(m[1] for m in mess)
+    key = "lcp_desktop_s" if sfx == "d" else "lcp_mobil_s"
+    res.stats[key] = round(lcp_max, 2)
+    gut, schlecht = bc.get("lcp_gut_s", 2.5), bc.get("lcp_schlecht_s", 4.0)
+    det = " · ".join(f"{name(m[0])} {m[1]:.1f} s" for m in mess)
+    res.check("G04" if sfx == "d" else "G05", True if lcp_max <= gut else "hinweis" if lcp_max <= schlecht else False,
+              det + f" (Ziel ≤ {gut} s, Messung im Testbrowser)")
+    if lcp_max > schlecht:
+        lang = max(mess, key=lambda m: m[1])
+        res.add("MITTEL", "Performance", f"[{label}] Seite baut sich langsam auf ({lang[1]:.1f} s bis zum größten Element)",
+                shop.url(lang[0]), det, "Großes Bild/Slider oben optimieren (Format, Größe, Vorladen), Skripte reduzieren. Mit Agentur priorisieren.")
+    mb_max = max(m[2] for m in mess)
+    if sfx == "m":
+        res.stats["seitengewicht_mb"] = round(mb_max, 2)
+        grenze = bc.get("seitengewicht_max_mb", 4)
+        res.check("G06", True if mb_max <= grenze else "hinweis",
+                  " · ".join(f"{name(m[0])} {m[2]:.1f} MB" for m in mess) + f" (mobil, Richtwert ≤ {grenze} MB)")
+        if mb_max > grenze:
+            schwer = max(mess, key=lambda m: m[2])
+            res.add("NIEDRIG", "Performance", f"Schwere Seite mobil: {schwer[2]:.1f} MB", shop.url(schwer[0]),
+                    " · ".join(f"{name(m[0])} {m[2]:.1f} MB" for m in mess), "Bilder komprimieren/nachladen (Lazy Loading), ungenutzte Skripte entfernen.")
+        breit = [m for m in mess if m[3] > 5]
+        res.check("U03", not breit, ("Querscrollen auf: " + ", ".join(f"{name(m[0])} (+{m[3]} px)" for m in breit)) if breit
+                  else f"{len(mess)} Seiten passen aufs iPhone-Display")
+        if breit:
+            res.add("MITTEL", "Browser", f"Seite ist am Handy breiter als das Display ({name(breit[0][0])}, +{breit[0][3]} px)",
+                    shop.url(breit[0][0]), ", ".join(f"{name(m[0])} +{m[3]} px" for m in breit),
+                    "Am Handy öffnen und seitlich wischen: ein Element ragt heraus (oft Tabelle, Slider oder Bild). Agentur.",
+                    theme="Kaufprozess & Usability")
+        kl = max(m[4] for m in mess)
+        res.check("U06", True if kl <= bc.get("kleine_tippflaechen_max", 15) else "hinweis",
+                  " · ".join(f"{name(m[0])}: {m[4]}" for m in mess) + " Links/Buttons kleiner als 24 px")
+
+
+def _a11y(shop, res, page, bc):
+    """Automatischer Barrierefreiheits-Basischeck mit axe-core (findet nur einen Teil der Probleme)."""
+    try:
+        src = requests.get(bc.get("axe_url", "https://cdn.jsdelivr.net/npm/axe-core@4/axe.min.js"), timeout=30).text
+        if "axe" not in src[:2000]:
+            raise RuntimeError("axe-core nicht ladbar")
+    except Exception as e:  # noqa: BLE001
+        res.check("U04", None, f"Prüfwerkzeug nicht ladbar: {type(e).__name__}")
+        return
+    funde, seiten = {}, 0
+    for path in bc.get("pages", []):
+        try:
+            page.goto(shop.url(path), wait_until="load", timeout=45000)
+            _dismiss_consent(page, bc)
+            page.evaluate(src)
+            out = page.evaluate("""async () => {
+              const r = await axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa']}, resultTypes: ['violations']});
+              return r.violations.filter(v => ['critical', 'serious'].includes(v.impact)).map(v => ({id: v.id, help: v.help, impact: v.impact, n: v.nodes.length}));
+            }""")
+            seiten += 1
+            for v in out:
+                f = funde.setdefault(v["id"], {"help": v["help"], "impact": v["impact"], "n": 0, "seiten": 0})
+                f["n"] += v["n"]; f["seiten"] += 1
+        except Exception:  # noqa: BLE001
+            continue
+    if not seiten:
+        res.check("U04", None, "keine Seite prüfbar")
+        return
+    res.stats["a11y_probleme"] = sum(f["n"] for f in funde.values())
+    if not funde:
+        res.check("U04", True, f"{seiten} Seiten: keine schweren Probleme gefunden (automatischer Teilcheck)")
+        return
+    top = sorted(funde.items(), key=lambda kv: -kv[1]["n"])
+    det = "; ".join(f"{v['help']} ({v['n']}×)" for _, v in top[:6])
+    res.check("U04", "hinweis", f"{len(funde)} Problemarten auf {seiten} Seiten: " + det)
+    res.add("MITTEL", "Browser", f"Barrierefreiheit: {len(funde)} schwere Problemarten ({res.stats['a11y_probleme']} Stellen)",
+            shop.url(bc.get("pages", ["/"])[0]), det,
+            "An Agentur geben (Stichwort BFSG/WCAG 2.1 AA): Kontraste, Alt-Texte, Formular-Beschriftungen, Tastaturbedienung. "
+            "Automatik findet nur einen Teil, ersetzt keine Prüfung durch Fachleute.", theme="Kaufprozess & Usability")
+
+
+def _consent_test(browser, shop, res, bc):
+    """R05/R06: Lädt Tracking, bevor jemand zugestimmt hat bzw. nach „Ablehnen“? Eigener Browser ohne Tracking-Sperre."""
+    ctx = browser.new_context(viewport={"width": 1366, "height": 900}, locale="de-DE",
+                              user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                                         "Chrome/131.0 Safari/537.36 " + shop.ua)
+    page = ctx.new_page()
+    treffer = []
+    page.on("request", lambda r: treffer.append(r.url) if any(t in r.url for t in TRACKER) else None)
+    url = shop.url(shop.locale + "/")
+
+    def stand():
+        hosts = sorted({urlparse(u).hostname or u[:40] for u in treffer})
+        cookies = sorted({c["name"] for c in ctx.cookies() if c["name"].startswith(TRACK_COOKIES)})
+        return hosts, cookies
+
+    try:
+        page.goto(url, wait_until="load", timeout=45000)
+        page.wait_for_timeout(4000)
+        hosts, cookies = stand()
+        if hosts or cookies:
+            det = ("Aufrufe an: " + ", ".join(hosts[:6]) if hosts else "") + (" · Cookies: " + ", ".join(cookies[:6]) if cookies else "")
+            res.check("R05", False, det.strip(" ·"))
+            res.add("HOCH", "Recht", "Tracking lädt schon vor der Cookie-Einwilligung", url, det.strip(" ·"),
+                    "Mit Agentur/Datenschutz klären: Tracking-Tags im Consent-Tool bzw. Tag Manager erst nach Zustimmung feuern (TDDDG/DSGVO, Abmahnrisiko).")
+        else:
+            res.check("R05", True, "vor der Einwilligung keine Tracking-Aufrufe und keine Tracking-Cookies")
+        treffer.clear()
+        if not _dismiss_consent(page, bc):
+            res.check("R06", None, "Cookie-Banner nicht gefunden")
+        else:
+            page.goto(url, wait_until="load", timeout=45000)
+            page.wait_for_timeout(4000)
+            hosts, cookies = stand()
+            if hosts or cookies:
+                det = ("Aufrufe an: " + ", ".join(hosts[:6]) if hosts else "") + (" · Cookies: " + ", ".join(cookies[:6]) if cookies else "")
+                res.check("R06", False, det.strip(" ·"))
+                res.add("HOCH", "Recht", "Tracking lädt trotz „Ablehnen“ im Cookie-Banner", url, det.strip(" ·"),
+                        "Consent-Tool prüfen: Ablehnen muss alle nicht notwendigen Dienste blockieren.")
+            else:
+                res.check("R06", True, "nach „nur notwendige“ keine Tracking-Aufrufe")
+    finally:
+        ctx.close()
 
 
 def _dismiss_consent(page, bc):
@@ -273,14 +432,21 @@ def _buy_test(shop, res, page, bc, label, sfx):
     cart = shop.url(f"{shop.locale}/checkout/cart")
     try:
         page.goto(cart, wait_until="load", timeout=45000)
-        vorher = page.locator(".line-item-product, .line-item").count()
-        btns = page.locator("form[action*='line-item/delete'] button, .line-item-remove-button")
-        if btns.count() == 0:
-            raise RuntimeError("kein Entfernen-Button im Warenkorb")
-        for _ in range(min(btns.count(), 5)):
-            page.locator("form[action*='line-item/delete'] button, .line-item-remove-button").first.click(timeout=5000)
-            page.wait_for_load_state("load")
-            page.wait_for_timeout(800)
+        vorher = page.locator(".line-item-product").count()
+        if vorher == 0:
+            raise RuntimeError("Warenkorb-Seite zeigt den Artikel nicht")
+        weg = "form[action*='line-item/delete'] button:visible, .line-item-remove-button:visible, .line-item-product .js-btn-minus:visible"
+        if page.locator(weg).count() == 0:
+            raise RuntimeError("weder Entfernen- noch Minus-Button im Warenkorb")
+        for _ in range(6):
+            if page.locator(".line-item-product").count() == 0:
+                break
+            page.locator(weg).first.click(timeout=5000)
+            page.wait_for_timeout(2500)   # Shop sendet die Änderung verzögert ab
+            try:
+                page.wait_for_load_state("load", timeout=10000)
+            except Exception:  # noqa: BLE001
+                pass
         rest = page.locator(".line-item-product").count()
         if rest:
             raise RuntimeError(f"nach dem Entfernen noch {rest} Artikel im Warenkorb")
@@ -288,43 +454,64 @@ def _buy_test(shop, res, page, bc, label, sfx):
     except Exception as e:  # noqa: BLE001
         _fail(res, "24" + sfx, "Artikel aus dem Warenkorb entfernen", label, cart, e,
               "Artikel lässt sich im Warenkorb nicht entfernen",
-              "Warenkorb selbst testen (Papierkorb/Entfernen). Agentur informieren.")
+              "Warenkorb selbst testen (Minus bei Menge 1 bzw. Entfernen). Agentur informieren.")
+        try:   # Testkorb trotzdem leeren
+            for u in page.evaluate("() => [...document.querySelectorAll('[data-line-item-remove-url]')].map(e => e.dataset.lineItemRemoveUrl)"):
+                page.request.post(shop.url(u))
+        except Exception:  # noqa: BLE001
+            pass
 
 
-def _pagespeed(shop: Shop, res: Result):
+def _pagespeed(shop: Shop, res: Result, bc: dict | None = None):
+    """Google PageSpeed Insights (mobil) für Startseite, Kategorie und Produktseite. Mit PSI_API_KEY zuverlässig,
+    ohne Schlüssel nur ein Versuch (Google drosselt anonyme Abfragen)."""
     key = os.environ.get("PSI_API_KEY")
     pc = shop.cfg.get("pagespeed", {})
-    if not key or not pc.get("urls"):
-        res.ok("Performance", "PageSpeed Insights übersprungen (kein PSI_API_KEY)")
-        return
-    for path in pc["urls"]:
+    kat = (pc.get("urls") or [shop.locale + "/", ""])[1] if len(pc.get("urls") or []) > 1 else ""
+    pdp = (bc or {}).get("buy_test_pdp") or ""
+    seiten = [("G01", "Startseite", shop.locale + "/"), ("G02", "Kategorie", kat), ("G03", "Produktseite", pdp)]
+    for cid, typ, path in seiten:
+        if not path:
+            res.check(cid, None, "keine Seite konfiguriert")
+            continue
         url = shop.url(path)
+        params = {"url": url, "strategy": "mobile", "category": "performance"}
+        if key:
+            params["key"] = key
         try:
-            r = requests.get("https://www.googleapis.com/pagespeedonline/v5/runPagespeed",
-                             params={"url": url, "strategy": "mobile", "key": key, "category": "performance"},
-                             timeout=120)
+            r = requests.get("https://www.googleapis.com/pagespeedonline/v5/runPagespeed", params=params, timeout=120)
             data = r.json()
         except Exception as e:  # noqa: BLE001
-            res.add("INFO", "Core Web Vitals", "PageSpeed-Abfrage fehlgeschlagen", url, str(e)[:150])
+            res.check(cid, None, f"Google-Abfrage fehlgeschlagen ({type(e).__name__})")
+            continue
+        if "error" in data:
+            res.check(cid, None, ("Google hat die Abfrage abgelehnt (ohne Schlüssel gedrosselt): Secret PSI_API_KEY anlegen"
+                                  if not key else "Google-Fehler: " + str(data["error"].get("message", ""))[:120]))
             continue
         m = (data.get("loadingExperience") or {}).get("metrics") or {}
-        src = "Felddaten (echte Nutzer, 28 Tage)"
+        src = "echte Nutzer, 28 Tage"
         lcp = m.get("LARGEST_CONTENTFUL_PAINT_MS", {}).get("percentile")
         inp = m.get("INTERACTION_TO_NEXT_PAINT", {}).get("percentile")
         cls = m.get("CUMULATIVE_LAYOUT_SHIFT_SCORE", {}).get("percentile")
+        lh = data.get("lighthouseResult") or {}
+        score = ((lh.get("categories") or {}).get("performance") or {}).get("score")
         if lcp is None:  # keine Felddaten -> Labordaten
-            src = "Labordaten (Lighthouse)"
-            a = (data.get("lighthouseResult") or {}).get("audits", {})
+            src = "Labor-Messung"
+            a = lh.get("audits", {})
             lcp = (a.get("largest-contentful-paint") or {}).get("numericValue")
             cls_v = (a.get("cumulative-layout-shift") or {}).get("numericValue")
             cls = cls_v * 100 if cls_v is not None else None
-        if path == pc["urls"][0] and "cwv_lcp_s" not in res.stats:
+        if cid == "G01":
             if lcp is not None:
                 res.stats["cwv_lcp_s"] = round(lcp / 1000, 2)
             if inp is not None:
                 res.stats["cwv_inp_ms"] = inp
             if cls is not None:
                 res.stats["cwv_cls"] = round(cls / 100, 3)
+        if score is not None:
+            res.stats[{"G01": "psi_start", "G02": "psi_kategorie", "G03": "psi_produkt"}[cid]] = round(score * 100)
+        werte = [f"LCP {lcp / 1000:.1f} s" if lcp is not None else "", f"INP {inp} ms" if inp is not None else "",
+                 f"CLS {cls / 100:.2f}" if cls is not None else "", f"Score {round(score * 100)}/100" if score is not None else ""]
         bad = []
         if lcp is not None and lcp / 1000 > pc.get("lcp_s", 2.5):
             bad.append(f"LCP {lcp / 1000:.1f}s")
@@ -332,8 +519,9 @@ def _pagespeed(shop: Shop, res: Result):
             bad.append(f"INP {inp}ms")
         if cls is not None and cls / 100 > pc.get("cls", 0.1):
             bad.append(f"CLS {cls / 100:.2f}")
+        res.check(cid, not bad, " · ".join(w for w in werte if w) + f" ({src})")
         if bad:
-            res.add("MITTEL", "Core Web Vitals", "Mobil nicht im grünen Bereich: " + ", ".join(bad), url, src,
+            res.add("MITTEL", "Core Web Vitals", f"{typ} mobil nicht im grünen Bereich: " + ", ".join(bad), url, src,
                     "Bilder (WebP/AVIF, feste Maße), Skripte/Plugins reduzieren. Mit Agentur priorisieren.")
         else:
             res.ok("Performance", f"Core Web Vitals ok: {path} ({src})")

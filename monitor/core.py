@@ -69,7 +69,12 @@ class Result:
     stats: dict = field(default_factory=dict)
     attachments: dict = field(default_factory=dict)  # dateiname -> inhalt (str)
     steps: list = field(default_factory=list)        # User-Journey: (nr, schritt, ok|None, detail)
+    checks: dict = field(default_factory=dict)       # Prüfkatalog: id -> (ok|"hinweis"|None, detail)
     started: float = field(default_factory=time.time)
+
+    def check(self, cid: str, ok, detail: str = ""):
+        """Einzelprüfung für den Prüfkatalog (Tab „Prüfungen“). ok: True/False/"hinweis"/None = nicht prüfbar."""
+        self.checks[cid] = (ok, " ".join(str(detail).split())[:300])
 
     def add(self, severity, check, title, url="", detail="", todo="", theme=None):
         assert severity in SEV_RANK, severity
@@ -108,6 +113,7 @@ class Result:
         self.attachments.update(other.attachments)
         for s in other.steps:
             self.step(*s)
+        self.checks.update(other.checks)
 
     def sorted_findings(self):
         return sorted(self.findings, key=lambda f: (SEV_RANK[f.severity], f.check, f.url))

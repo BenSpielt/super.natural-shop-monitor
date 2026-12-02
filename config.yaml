@@ -137,6 +137,13 @@ crawl:
   max_extra_links: 1500
   max_findings_per_type: 25   # danach nur noch Sammelmeldung + CSV
 
+# --- Weitere Schritte des Kaufwegs (stündlich) --------------------------
+kaufprozess:
+  unsinn_suchbegriff: "xqzvk7391"     # darf keine Treffer liefern
+  laender:
+    at: { name: "Österreich", locale: "/at-de", waehrung: "EUR" }
+    ch: { name: "Schweiz",    locale: "/ch-de", waehrung: "CHF" }
+
 # --- Stöbern: Menü, „Mehr laden“, SEO-Texte, Breadcrumbs (stündlich) ----
 navigation:
   max_links: 150              # Menü-Links, die stündlich geprüft werden
@@ -163,6 +170,10 @@ browser:
     - "pinterest.com"
     - "clarity.ms"
   # Cookie-Banner: "nur notwendige" klicken (Texte, nach denen gesucht wird)
+  lcp_gut_s: 2.5              # Ladezeit im Testbrowser: bis hier grün, bis lcp_schlecht_s Hinweis
+  lcp_schlecht_s: 4.0
+  seitengewicht_max_mb: 4
+  kleine_tippflaechen_max: 15
   consent_buttons: ["Nur notwendige", "Ablehnen", "Alle ablehnen", "Nur essenzielle"]
   ignore_console: ["cookiefirst", "favicon", "gtm", "gtag"]
 
@@ -172,7 +183,7 @@ pagespeed:
   urls:
     - "/de-de/"
     - "/de-de/Bekleidung/Damen/Baselayer-Waesche/"
-    - "/de-de/TUNDRA175-LS/SNK001020W01110"
+  # Produktseite: nimmt automatisch den aktuellen Testartikel
   lcp_s: 2.5
   inp_ms: 200
   cls: 0.1

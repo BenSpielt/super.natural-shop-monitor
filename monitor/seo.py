@@ -70,6 +70,26 @@ def _page_checks(shop: Shop, sess, res: Result, name: str, path: str, sev_noinde
                 if st is None or st >= 300:
                     res.add("NIEDRIG", "SEO", f"{name}: hreflang-Ziel antwortet nicht mit 200 ({st})", url,
                             f"{c} → {h}", "hreflang muss auf die finale, indexierbare URL zeigen (keine Weiterleitung).")
+    # Onpage-Daten sammeln (Auswertung gebündelt in run)
+    h1 = [" ".join(h.get_text(" ", strip=True).split()) for h in doc.find_all("h1")]
+    md = doc.find("meta", attrs={"name": "description"})
+    main = doc.select_one("main") or doc
+    imgs = [i for i in main.find_all("img") if (i.get("src") or i.get("data-src") or i.get("srcset"))]
+    prod = doc.select_one('[itemtype$="/Product"]')
+    pfehlt = []
+    if prod is not None:
+        for prop, lbl in (("name", "Name"), ("image", "Bild"), ("price", "Preis"), ("priceCurrency", "Währung"),
+                          ("availability", "Verfügbarkeit"), ("brand", "Marke"), ("sku", "Artikelnummer")):
+            if prod.find(attrs={"itemprop": prop}) is None:
+                pfehlt.append(lbl)
+        if not prod.find(attrs={"itemprop": re.compile(r"^gtin")}):
+            pfehlt.append("GTIN/EAN")
+    sammel.setdefault("onpage", []).append({
+        "name": name, "url": url, "title": " ".join((doc.title.get_text() if doc.title else "").split()),
+        "desc": " ".join(((md.get("content") if md else "") or "").split()), "h1": h1,
+        "imgs": len(imgs), "noalt": sum(1 for i in imgs if not (i.get("alt") or "").strip()),
+        "og": bool(doc.find("meta", attrs={"property": "og:image"}) and doc.find("meta", attrs={"property": "og:title"})),
+        "ist_pdp": prod is not None, "pfehlt": pfehlt})
     return {"robots": robots, "canonical": href, "hreflang": len(alts)}
 
 
@@ -105,6 +125,7 @@ def run(shop: Shop) -> Result:
     for name, path, sev in pages:
         if _page_checks(shop, sess, res, name, path, sev, cache, sc, sammel) is not None:
             ok += 1
+    _onpage(res, sammel.pop("onpage", []), sc)
     for key, liste in sammel.items():
         seiten = "; ".join(f"{n}" for n, _, _ in liste)
         if key == "dup":
@@ -135,6 +156,94 @@ def run(shop: Shop) -> Result:
             ref["sitemap-index " + loc] = "\n".join(kids)
     res.stats["referenz"] = ref
     return res
+
+
+def _onpage(res: Result, seiten: list, sc: dict):
+    """Title, Meta-Beschreibung, H1, Produktdaten, Alt-Texte, Social-Vorschau: je Thema ein gebündelter Befund."""
+    if not seiten:
+        return
+    n = len(seiten)
+    tmin, tmax = sc.get("title_min", 15), sc.get("title_max", 65)
+    dmin, dmax = sc.get("desc_min", 70), sc.get("desc_max", 165)
+
+    def melde(cid, sev, titel, probleme, todo, hinweis=False):
+        if not probleme:
+            res.check(cid, True, f"{n} Seiten geprüft")
+            return
+        res.check(cid, "hinweis" if hinweis else False, f"{len(probleme)} von {n} Seiten: " + "; ".join(p[1] for p in probleme[:3]))
+        res.add(sev, "SEO", f"{titel} ({len(probleme)} von {n} Seiten)", probleme[0][0],
+                "; ".join(p[1] for p in probleme)[:1500], todo)
+
+    # Title
+    titel = {}
+    for s in seiten:
+        titel.setdefault(s["title"].lower(), []).append(s["name"])
+    p = []
+    for s in seiten:
+        t = s["title"]
+        if not t:
+            p.append((s["url"], f"{s['name']}: kein Titel"))
+        elif len(t) > tmax:
+            p.append((s["url"], f"{s['name']}: {len(t)} Zeichen (wird bei Google abgeschnitten): „{t[:60]}…“"))
+        elif len(t) < tmin:
+            p.append((s["url"], f"{s['name']}: nur {len(t)} Zeichen: „{t}“"))
+        elif len(titel[t.lower()]) > 1 and not _gleiche_seite(titel[t.lower()]):
+            p.append((s["url"], f"{s['name']}: gleicher Titel wie {', '.join(x for x in titel[t.lower()] if x != s['name'])[:60]}"))
+    melde("S06", "MITTEL", "Seitentitel fehlt, ist doppelt oder unpassend lang", p,
+          f"Titel je Seite individuell, ca. {tmin}–{tmax} Zeichen, wichtigstes Suchwort vorn (Shopware: SEO-Tab bzw. Titel-Template).")
+    # Meta-Beschreibung
+    p = []
+    for s in seiten:
+        d = s["desc"]
+        if not d:
+            p.append((s["url"], f"{s['name']}: keine Beschreibung"))
+        elif len(d) > dmax:
+            p.append((s["url"], f"{s['name']}: {len(d)} Zeichen (zu lang)"))
+        elif len(d) < dmin:
+            p.append((s["url"], f"{s['name']}: nur {len(d)} Zeichen"))
+    melde("S07", "NIEDRIG", "Meta-Beschreibung fehlt oder ist unpassend lang", p,
+          f"Beschreibung je Seite ca. {dmin}–{dmax} Zeichen mit Nutzen und Handlungsaufruf: verbessert die Klickrate bei Google.", hinweis=True)
+    # H1
+    p = []
+    for s in seiten:
+        if len(s["h1"]) == 0:
+            p.append((s["url"], f"{s['name']}: keine H1"))
+        elif len(s["h1"]) > 1:
+            p.append((s["url"], f"{s['name']}: {len(s['h1'])} H1 („" + "“, „".join(h[:25] for h in s["h1"][:4]) + "“)"))
+    melde("S08", "MITTEL", "Nicht genau eine H1-Überschrift", p,
+          "Agentur: je Seite genau eine H1. Doppelte Blöcke für Mobil/Desktop und Newsletter-Überschrift als H2 bzw. div auszeichnen.")
+    # Produktdaten
+    pdps = [s for s in seiten if s["ist_pdp"]]
+    if pdps:
+        p = [(s["url"], f"{s['name']}: fehlt {', '.join(s['pfehlt'])}") for s in pdps if s["pfehlt"]]
+        if p:
+            res.check("S09", False, "; ".join(x[1] for x in p[:3]))
+            res.add("MITTEL", "SEO", f"Produktdaten für Google unvollständig ({len(p)} von {len(pdps)} Produktseiten)", p[0][0],
+                    "; ".join(x[1] for x in p)[:1000],
+                    "Fehlende Angaben in den strukturierten Daten ergänzen: Voraussetzung für Preis/Verfügbarkeit im Google-Suchergebnis und fürs Merchant Center.")
+        else:
+            res.check("S09", True, f"{len(pdps)} Produktseiten: Name, Bild, Preis, Währung, Verfügbarkeit, Marke, Artikelnummer, GTIN vorhanden")
+    # Alt-Texte
+    bilder = sum(s["imgs"] for s in seiten)
+    ohne = sum(s["noalt"] for s in seiten)
+    quote = round(100 * ohne / bilder) if bilder else 0
+    if bilder and quote > sc.get("alt_fehlt_max_prozent", 10):
+        schlimm = sorted(seiten, key=lambda s: -s["noalt"])[:3]
+        res.check("S10", "hinweis", f"{ohne} von {bilder} Bildern ohne Alt-Text ({quote} %)")
+        res.add("NIEDRIG", "SEO", f"{ohne} von {bilder} Bildern ohne Alt-Text ({quote} %)", schlimm[0]["url"],
+                "; ".join(f"{s['name']}: {s['noalt']} von {s['imgs']}" for s in schlimm),
+                "Alt-Texte für Produkt- und Kampagnenbilder pflegen (Bildersuche, Barrierefreiheit).")
+    else:
+        res.check("S10", True, f"{bilder - ohne} von {bilder} Bildern mit Alt-Text")
+    # Social-Vorschau
+    p = [(s["url"], s["name"]) for s in seiten if not s["og"]]
+    melde("S11", "NIEDRIG", "Vorschaubild/Titel für Social Media fehlt", p,
+          "og:title und og:image im Theme ausgeben (Vorschau bei WhatsApp, Facebook, LinkedIn).", hinweis=True)
+
+
+def _gleiche_seite(namen: list) -> bool:
+    """Startseite DE/AT/CH dürfen denselben Titel haben."""
+    return all(n.startswith("Startseite") for n in namen)
 
 
 def compare(res: Result, old_rows, base_url: str):

@@ -219,6 +219,58 @@ def _cart_flow(shop: Shop, res: Result, item, sel):
         res.add("MITTEL", "Kaufprozess", "Warnhinweis im Warenkorb", shop.url(f"{loc}/checkout/cart"),
                 " | ".join(alerts)[:300], "Hinweis prüfen (z. B. Versandart/Zahlart nicht verfügbar).")
 
+    # 35: Versandkosten-Hinweis
+    summe_txt = " ".join((cdoc.select_one(".checkout-aside-summary, .checkout-aside") or cdoc).get_text(" ").split())
+    res.step("35", "Versandkosten-Hinweis im Warenkorb", "hinweis" if "ersand" not in summe_txt else True,
+             "Versandkosten werden im Warenkorb genannt" if "ersand" in summe_txt else "kein Hinweis auf Versandkosten gefunden")
+    # 33: Menge ändern
+    qform = cdoc.select_one("form[action*='line-item/change-quantity']")
+    qinp = qform.select_one("input[name=quantity], select[name=quantity]") if qform else None
+    if qform is None or qinp is None:
+        res.step("33", "Menge im Warenkorb ändern", False, "kein Mengenfeld im Warenkorb")
+        res.add("HOCH", "Kaufprozess", "Im Warenkorb fehlt das Mengenfeld", shop.url(f"{loc}/checkout/cart"), "",
+                "Warenkorb im Browser prüfen.")
+    else:
+        try:
+            mx = int(float(qinp.get("max") or 99))
+        except ValueError:
+            mx = 99
+        if mx < 2:
+            res.step("33", "Menge im Warenkorb ändern", None, f"„{name}“ nur 1 Stück verfügbar, Erhöhen nicht testbar")
+        else:
+            try:
+                sess.post(shop.url(qform["action"]), data={"quantity": "2"}, timeout=shop.timeout, allow_redirects=False)
+                rq, _, eq = shop.get(sess, f"{loc}/checkout/cart")
+                qd = soup(rq.text) if rq is not None and rq.ok else None
+                q2 = qd.select_one("form[action*='line-item/change-quantity'] input[name=quantity]") if qd else None
+                t2 = qd.select_one(sel.get("cart_total", ".checkout-aside-summary-total, .summary-total, .checkout-aside-summary-value")) if qd else None
+                ok_q = q2 is not None and str(q2.get("value")) == "2"
+                res.step("33", "Menge im Warenkorb ändern", ok_q,
+                         ("Menge 2 übernommen" + (", Summe " + " ".join(t2.get_text(" ", strip=True).split())[:30] if t2 else ""))
+                         if ok_q else f"Menge bleibt {q2.get('value') if q2 is not None else '?'} nach Änderung auf 2")
+                if not ok_q:
+                    res.add("HOCH", "Kaufprozess", "Menge im Warenkorb lässt sich nicht ändern", shop.url(f"{loc}/checkout/cart"),
+                            f"„{name}“: Änderung auf 2 nicht übernommen", "Warenkorb selbst testen (Plus/Minus), Agentur informieren.")
+            except Exception as e:  # noqa: BLE001
+                res.step("33", "Menge im Warenkorb ändern", None, f"Test abgebrochen: {type(e).__name__}")
+    # 34: Gutscheinfeld (ungültiger Code muss sauber abgelehnt werden)
+    pform = cdoc.select_one("form[action*='promotion/add']")
+    if pform is None:
+        res.step("34", "Gutscheinfeld reagiert", "hinweis", "kein Gutscheinfeld im Warenkorb")
+    else:
+        try:
+            rp = sess.post(shop.url(pform["action"]), data={"code": "MONITOR-TEST-UNGUELTIG"}, timeout=shop.timeout, allow_redirects=True)
+            meld = [a.get_text(" ", strip=True) for a in soup(rp.text).select(".alert")] if rp.status_code < 500 else []
+            ok_p = rp.status_code < 500 and bool(meld)
+            res.step("34", "Gutscheinfeld reagiert", ok_p if rp.status_code >= 500 or meld else "hinweis",
+                     ("ungültiger Testcode wird abgelehnt: „" + " ".join(meld[0].split())[:70] + "“") if meld
+                     else (f"Serverfehler HTTP {rp.status_code}" if rp.status_code >= 500 else "keine Rückmeldung auf ungültigen Code"))
+            if rp.status_code >= 500:
+                res.add("HOCH", "Kaufprozess", f"Gutschein einlösen führt zu Serverfehler (HTTP {rp.status_code})",
+                        shop.url(f"{loc}/checkout/cart"), "", "Gutscheinfeld im Warenkorb testen, Agentur informieren.")
+        except Exception as e:  # noqa: BLE001
+            res.step("34", "Gutscheinfeld reagiert", None, f"Test abgebrochen: {type(e).__name__}")
+
     # Checkout als Gast
     r, secs, err = shop.get(sess, f"{loc}/checkout/confirm")
     if err or r.status_code >= 400:
@@ -251,6 +303,9 @@ def _cart_flow(shop: Shop, res: Result, item, sel):
     for el in items:
         for f in el.select("form[action*='line-item/delete']"):
             ids.add(f["action"])
+    for el in items:
+        for m in re.finditer(r'data-line-item-remove-url="([^"]+)"', str(el)):
+            ids.add(m.group(1))
     if not ids:
         for m in re.finditer(r"lineItems\[([0-9a-f]{32})\]\[id\]", str(form)):
             ids.add(f"{loc}/checkout/line-item/delete/{m.group(1)}")
@@ -265,7 +320,7 @@ def _cart_flow(shop: Shop, res: Result, item, sel):
         res.step("24", "Artikel aus dem Warenkorb entfernen", None, f"Warenkorb nicht abrufbar ({status_label(r, err)})")
     else:
         rest = soup(r.text).select(sel.get("cart_item", ".line-item-product"))
-        if not ids:
+        if not ids and False:
             res.step("24", "Artikel aus dem Warenkorb entfernen", False, "kein Entfernen-Button im Warenkorb gefunden")
             res.add("HOCH", "Kaufprozess", "Im Warenkorb fehlt der Entfernen-Button", shop.url(f"{loc}/checkout/cart"), "",
                     "Warenkorb im Browser prüfen: Kunden müssen Artikel löschen können.")

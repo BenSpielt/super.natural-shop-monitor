@@ -60,6 +60,15 @@ METRICS = {
     "cwv_lcp_s":              ("LCP Startseite (PageSpeed)", "s", "Performance", None),
     "cwv_inp_ms":             ("INP Startseite (PageSpeed)", "ms", "Performance", None),
     "cwv_cls":                ("CLS Startseite (PageSpeed)", "", "Performance", None),
+    "psi_start":              ("Google-Score Startseite mobil", "/100", "Performance", None),
+    "psi_kategorie":          ("Google-Score Kategorie mobil", "/100", "Performance", None),
+    "psi_produkt":            ("Google-Score Produktseite mobil", "/100", "Performance", None),
+    "lcp_desktop_s":          ("Ladezeit Desktop (Testbrowser, langsamste Seite)", "s", "Performance", None),
+    "lcp_mobil_s":            ("Ladezeit Mobil (Testbrowser, langsamste Seite)", "s", "Performance", None),
+    "seitengewicht_mb":       ("Seitengewicht mobil (schwerste Seite)", "MB", "Performance", None),
+    "a11y_probleme":          ("Barrierefreiheit: schwere Problemstellen", "", "Kaufprozess & Usability", None),
+    "nav_links_ok":           ("Menü-Links erreichbar", "", "Kaufprozess & Usability", None),
+    "seo_text_kategorien_ok": ("Kategorien mit SEO-Text", "", "SEO", None),
 }
 
 TODO = {

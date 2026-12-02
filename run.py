@@ -14,7 +14,7 @@ from datetime import date
 
 import yaml
 
-from monitor import alerts, browser, categories, crawl, inhalt, journey, linkcheck, metrics, navigation, report, screenshots, seo, smoke, technik
+from monitor import alerts, browser, categories, crawl, inhalt, journey, katalog, kaufprozess, linkcheck, metrics, navigation, report, screenshots, seo, smoke, technik
 from monitor import store as store_mod
 from monitor.core import Result, Shop
 
@@ -22,6 +22,7 @@ SUITES = {
     "smoke": [smoke],
     "journey": [journey],
     "navigation": [navigation],
+    "kaufprozess": [kaufprozess],
     "crawl": [crawl],
     "browser": [browser],
     "links": [linkcheck],
@@ -29,7 +30,7 @@ SUITES = {
     "seo": [seo],
     "inhalt": [inhalt],
     "technik": [technik],
-    "hourly": [smoke, journey, navigation, linkcheck, seo, inhalt, categories],
+    "hourly": [smoke, journey, kaufprozess, navigation, linkcheck, seo, inhalt, categories],
     "daily": [crawl, browser, technik],
 }
 
@@ -66,10 +67,12 @@ def main():
         total.step("01", "Startseite lädt", False, err or f"HTTP {r.status_code}")
     else:
         modules = SUITES[a.suite]
+    gelaufen = {"metrics"}
     for mod in modules:
         name = mod.__name__.split(".")[-1]
         try:
             total.merge(mod.run(shop))
+            gelaufen.add(name)
         except Exception as e:  # noqa: BLE001 – ein kaputter Check darf den Rest nicht stoppen
             total.add("HOCH", "Monitor", f"Prüfmodul '{name}' ist abgestürzt", "", f"{type(e).__name__}: {e}"[:300],
                       "Monitor-Code prüfen (evtl. hat sich das Shop-Theme geändert).")
@@ -108,6 +111,7 @@ def main():
     status, alarms = metrics.evaluate(cfg, values, hist, date.today())
     for alarm in alarms:
         total.add(*alarm)
+    total.stats["pruefungen"] = katalog.build(total, gelaufen)
 
     rep = report.write_all(total, shop.base, a.out)
     oeffentlich = cfg.get("alerts", {}).get("repo_oeffentlich", False)
