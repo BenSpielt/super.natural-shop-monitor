@@ -1,0 +1,197 @@
+# =============================================================
+#  Shop-Monitor Super.Natural – Konfiguration
+#  Alles, was du anpassen willst, steht hier. Kein Code nötig.
+# =============================================================
+
+# Startdatum: Geplante Läufe (stündlich/täglich) passieren vorher nichts.
+# Manuelle Testläufe über "Run workflow" funktionieren immer.
+start_date: "2027-01-01"
+
+shop:
+  base_url: "https://supernatural-merino.com"
+  locale: "/de-de"                     # Haupt-Storefront für Journey & Crawl
+  user_agent: "SuperNatural-ShopMonitor/1.0 (+mailto:shop@supernatural-merino.com)"
+  timeout_s: 20
+
+# --- Schwellen ----------------------------------------------------------
+thresholds:
+  slow_warn_s: 3.0        # langsamer als das = NIEDRIG
+  slow_high_s: 6.0        # langsamer als das bei Kernseiten = HOCH
+  ssl_warn_days: 21
+  ssl_critical_days: 7
+  min_search_results: 1
+  sitemap_404_high: 10    # ab so vielen 404 in der Sitemap -> HOCH statt MITTEL
+
+# --- Kernseiten (stündlich) --------------------------------------------
+# severity = wie schlimm es ist, wenn die Seite nicht erreichbar ist
+key_pages:
+  - { name: "Startseite DE",        path: "/de-de/",                                   severity: KRITISCH }
+  - { name: "Startseite Root",      path: "/",                                         severity: KRITISCH }
+  - { name: "Startseite AT",        path: "/at-de/",                                   severity: HOCH }
+  - { name: "Startseite CH",        path: "/ch-de/",                                   severity: HOCH }
+  - { name: "Startseite EU",        path: "/eu-de/",                                   severity: HOCH }
+  - { name: "Warenkorb",            path: "/de-de/checkout/cart",                      severity: KRITISCH }
+  - { name: "Login/Konto",          path: "/de-de/account/login",                      severity: HOCH }
+  - { name: "Kategorie Damen",      path: "/de-de/Bekleidung/Damen/",                  severity: HOCH }
+  - { name: "Kategorie Herren",     path: "/de-de/Bekleidung/Herren/",                 severity: HOCH }
+  - { name: "Kategorie Baselayer D",path: "/de-de/Bekleidung/Damen/Baselayer-Waesche/",severity: HOCH }
+  - { name: "Größentabelle",        path: "/de-de/Hilfe-Support/Groessentabelle/",     severity: MITTEL }
+  - { name: "Versand-Infos",        path: "/de-de/Hilfe-Support/Bestellung-Versand/",  severity: MITTEL }
+
+# Rechtsseiten: fehlen sie, droht Abmahnung -> HOCH
+legal_pages:
+  - { name: "Impressum",          path: "/de-de/Support/Impressum/" }
+  - { name: "AGB",                path: "/de-de/Support/AGB/" }
+  - { name: "Datenschutz",        path: "/de-de/Support/Datenschutz/" }
+  - { name: "Widerrufsformular",  path: "/de-de/Support/Widerrufsrecht-formular/" }
+  - { name: "Vertrag widerrufen", path: "/de-de/Hilfe-Support/Vertrag-Widerrufen/" }
+
+# --- Kaufprozess (stündlich) -------------------------------------------
+journey:
+  search_terms: ["tundra", "merino", "socken"]
+  # Topseller: werden auf Erreichbarkeit, Preis und Lieferbarkeit geprüft.
+  # TODO Ben: im Januar durch die echten Topseller (Umsatz) ersetzen!
+  topseller:
+    - { name: "Tundra175 LS Kinder", path: "/de-de/TUNDRA175-LS/SNK001020W01110" }
+    - { name: "Tundra175 Tights Kinder", path: "/de-de/TUNDRA175-TIGHTS/SNK001030W01110" }
+    - { name: "Tundra175 Slip Damen", path: "/de-de/TUNDRA175-SLIP/SNW024450872S" }
+  # Kategorien, die nie leer sein dürfen
+  categories:
+    - "/de-de/Bekleidung/Damen/"
+    - "/de-de/Bekleidung/Herren/"
+    - "/de-de/Bekleidung/Damen/Baselayer-Waesche/"
+  # Shopware-Selektoren (Standard-Theme). Nur ändern, wenn das Theme wechselt.
+  selectors:
+    product_box: ".product-box"
+    buy_form: "form#productDetailPageBuyProductForm"
+    cart_item: ".line-item-product"
+    guest_option: "[name=guest], #personalGuest, .register-guest-control"
+
+# --- SEO-Wächter (stündlich, ohne Systemzugang) -----------------------
+# Indexierbarkeit (noindex, Canonical, hreflang) von Startseiten, Testkategorien (+ Seite 2) und Topsellern,
+# außerdem Änderungen an robots.txt und an den Sitemap-Indizes je Storefront.
+seo:
+  hreflang: true
+  hreflang_erwartet: ["de-DE", "de-AT", "de-CH", "x-default"]   # diese Codes müssen vorhanden sein
+  hreflang_ziele_pruefen: false   # true = jedes hreflang-Ziel einzeln abrufen (mehr Requests)
+  sitemap_storefronts: ["/de-de", "/at-de", "/ch-de", "/eu-de"]
+
+# --- Inhalte (stündlich, ohne Systemzugang) ----------------------------
+inhalt:
+  listings:                     # je Storefront ein Listing: Preise, Streichpreise, Rabatt-Badges, Währung, MwSt-Hinweis
+    - { path: "/de-de/Outlet/", waehrung: "EUR" }
+    - { path: "/at-de/Outlet/", waehrung: "EUR" }
+    - { path: "/ch-de/Bekleidung/Damen/", waehrung: "CHF" }
+  kampagnen_seiten: ["/de-de/", "/at-de/", "/ch-de/"]
+  kampagnen:                    # Aktionsbegriff (Regex) + letzter gültiger Tag (MM-TT jährlich oder JJJJ-MM-TT)
+    - { muster: "Black (Friday|Week)|Cyber (Monday|Week)", bis: "12-03" }
+    - { muster: "Adventskalender|Türchen öffnen", bis: "12-24" }
+    - { muster: "bis Weihnachten|Weihnachtsgeschenk", bis: "12-26" }
+    - { muster: "Singles ?Day", bis: "11-12" }
+
+# --- Technik & Recht von außen (täglich) -------------------------------
+technik:
+  storefronts: ["/de-de", "/at-de", "/ch-de"]
+  domain_warn_tage: 60
+  domain_kritisch_tage: 30
+
+# --- Lebenszeichen (Dead-Man-Switch) -----------------------------------
+# Optional: kostenloser Check bei healthchecks.io anlegen und die Ping-URL als GitHub-Secret
+# HEALTHCHECK_URL_HOURLY bzw. HEALTHCHECK_URL_DAILY hinterlegen. Bleibt der Ping aus, mailt healthchecks.io.
+
+# --- Artikel je Kategorie (stündlich) ----------------------------------
+# Alle Kategorien aus der Hauptnavigation werden automatisch gefunden und gezählt (alle Seiten).
+# Einbruch je Kategorie: -30 % = HOCH, -60 % = KRITISCH (änderbar unter metrics.rules.kategorie).
+kategorien:
+  alle_x_stunden: 3       # Zählung im stündlichen Lauf nur alle 3 Stunden (spart GitHub-Minuten)
+  max_seiten: 15          # je Kategorie höchstens so viele Listing-Seiten zählen
+  max: 120                # höchstens so viele Kategorien
+  immer: []               # zusätzliche Kategorien, die nicht im Menü stehen, z. B. { name: "Sale", path: "/de-de/Sale/" }
+  ignorieren: []          # Pfade, die nicht gezählt werden sollen
+  produktseiten:          # jede in den Kategorien verlinkte Produktseite einmal aufrufen (Erreichbarkeit)
+    pruefen: true
+    workers: 2           # 403/429 vom Bot-Schutz werden einzeln nachgeprüft
+    max: 3000
+
+# --- Link-Check (stündlich) -------------------------------------------
+# Alle Links dieser Seiten werden geprüft (Teaser, Banner, Menü, Footer).
+# Kaputter Link auf einer Startseite = HOCH, sonst MITTEL.
+links:
+  hourly_pages:
+    - "/de-de/"
+    - "/at-de/"
+    - "/ch-de/"
+    - "/de-de/Bekleidung/Damen/"
+    - "/de-de/Bekleidung/Herren/"
+  check_external: true
+  ignore_external_status: [403, 429, 999]   # Social Media blockt Bots, das ist kein Fehler
+
+# --- Täglicher Crawl ----------------------------------------------------
+crawl:
+  sitemap_url: "/de-de/sitemap.xml"
+  max_urls: 6000
+  workers: 2              # mehr parallele Abrufe lösen den Bot-Schutz aus (403), siehe TECH-01
+  check_internal_links: true
+  max_extra_links: 1500
+  max_findings_per_type: 25   # danach nur noch Sammelmeldung + CSV
+
+# --- Browser-Test (täglich, echter Chrome) -----------------------------
+browser:
+  pages:
+    - "/de-de/"
+    - "/de-de/Bekleidung/Damen/Baselayer-Waesche/"
+  buy_test_pdp: "/de-de/TUNDRA175-LS/SNK001020W01110"
+  # Tracking blockieren, damit der Monitor GA4/Ads-Daten nicht verfälscht
+  block_hosts:
+    - "googletagmanager.com"
+    - "google-analytics.com"
+    - "doubleclick.net"
+    - "googleadservices.com"
+    - "service.supernatural-merino.com"
+    - "facebook.net"
+    - "facebook.com"
+    - "pinterest.com"
+    - "clarity.ms"
+  # Cookie-Banner: "nur notwendige" klicken (Texte, nach denen gesucht wird)
+  consent_buttons: ["Nur notwendige", "Ablehnen", "Alle ablehnen", "Nur essenzielle"]
+  ignore_console: ["cookiefirst", "favicon", "gtm", "gtag"]
+
+# --- Core Web Vitals über PageSpeed Insights (täglich, optional) -------
+# Braucht das Secret PSI_API_KEY (kostenlos in der Google Cloud Console).
+pagespeed:
+  urls:
+    - "/de-de/"
+    - "/de-de/Bekleidung/Damen/Baselayer-Waesche/"
+    - "/de-de/TUNDRA175-LS/SNK001020W01110"
+  lcp_s: 2.5
+  inp_ms: 200
+  cls: 0.1
+
+# --- Ergebnisse fürs Dashboard --------------------------------------
+# Jeder Lauf schreibt Kennzahlen, Befunde und Laufstatus in dieses Google Sheet.
+# Das Dashboard liest es live. Ohne Secret GOOGLE_SERVICE_ACCOUNT_JSON wird lokal in state/ gespeichert.
+sheet:
+  spreadsheet_id: ""   # leer lassen: die Sheet-ID kommt aus dem GitHub-Secret MONITOR_SHEET_ID (öffentliches Repo)
+  local_folder: "state"
+
+# --- Einbruch-Erkennung ------------------------------------------------
+# Jede Kennzahl wird mit dem Median der Tageswerte der letzten 7 Tage verglichen.
+# Standard für Artikel-URLs in der Sitemap: -20 % = HOCH, -50 % = KRITISCH.
+# Hier nur eintragen, was abweichen soll (Werte = Prozent). false schaltet eine Regel ab.
+metrics:
+  baseline_days: 7
+  min_points: 3          # so viele Tage Verlauf braucht es, bevor Alarm ausgelöst wird
+  rules:
+    # sitemap_artikel_urls: { hoch: 15, kritisch: 40 }
+    # kategorie: { hoch: 30, kritisch: 60 }
+    # startseite_s: false
+
+# --- Benachrichtigung --------------------------------------------------
+alerts:
+  # Öffentliches Repo: Issues, Lauf-Logs und Artefakte sind für alle sichtbar. Deshalb gilt bei true:
+  # keine GitHub-Issues, kein Befund-Text im Log, Alarme nur per Mail (SMTP-Secrets) und im Dashboard.
+  repo_oeffentlich: true
+  issue_min_severity: HOCH      # ab dieser Stufe wird ein GitHub-Issue geöffnet (nur bei privatem Repo)
+  github_assignee: ""           # dein GitHub-Benutzername -> garantiert Mail
+  email_min_severity: HOCH      # nur wenn SMTP-Secrets gesetzt sind; Mail nur bei NEUEN Befunden dieser Stufe
+  email_daily_summary: true     # täglicher Crawl-Report immer per Mail
