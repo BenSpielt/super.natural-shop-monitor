@@ -59,8 +59,10 @@ def run(shop: Shop) -> Result:
             ctx_args = {**ctx_args, "locale": "de-DE"}
             ctx_args["user_agent"] = ctx_args.get("user_agent", "") + " " + shop.ua
             ctx = browser.new_context(**ctx_args)
+            sparen = [False]
             ctx.route("**/*", lambda route: route.abort()
                       if any(h in (urlparse(route.request.url).hostname or "") for h in block)
+                      or (sparen[0] and route.request.resource_type in ("image", "media", "font"))
                       else route.continue_())
             page = ctx.new_page()
             page.set_default_timeout(15000)
@@ -81,7 +83,7 @@ def run(shop: Shop) -> Result:
                 try:
                     gewicht[0] = 0
                     t0 = time.time()
-                    page.goto(url, wait_until="load", timeout=45000)
+                    _gehe(page, url, bc)
                     load_s = time.time() - t0
                     closed = _dismiss_consent(page, bc)
                     if banner is None:
@@ -89,6 +91,9 @@ def run(shop: Shop) -> Result:
                     lcp = (page.evaluate(LCP_JS) or 0) / 1000
                     extra = page.evaluate(LAYOUT_JS) or {}
                     mess.append((path, lcp, gewicht[0] / 1e6, extra.get("ueber", 0), extra.get("klein", 0)))
+                except Geblockt:
+                    res.stats["browser_geblockt"] = res.stats.get("browser_geblockt", 0) + 1
+                    continue
                 except Exception as e:  # noqa: BLE001
                     res.add("HOCH", "Browser", f"[{label}] Seite lädt nicht im Browser", url, str(e)[:200])
                     continue
@@ -109,35 +114,27 @@ def run(shop: Shop) -> Result:
             res.step("17" + sfx, f"Keine JavaScript-Fehler ({label})", js_total == 0,
                      f"{js_total} Fehler auf {len(bc.get('pages', []))} Seiten" if js_total else "keine Fehler")
 
-            if shop.cfg.get("debug_nur"):
-                try:
-                    navs = []
-                    page.on("framenavigated", lambda f: navs.append(f.url[:90]) if f == page.main_frame else None)
-                    rsp = page.goto(shop.url(shop.locale + "/"), wait_until="load", timeout=45000)
-                    kette, rq = [], rsp.request if rsp else None
-                    while rq is not None:
-                        kette.append(rq.url[:80]); rq = rq.redirected_from
-                    page.wait_for_timeout(3000)
-                    print("NAV-PROBE", label, "| Status", rsp.status if rsp else "?", "| Kette", " <- ".join(kette), "| Navigationen", navs,
-                          "| Titel", page.title()[:30], "| UA", page.evaluate("navigator.userAgent")[:90],
-                          "| SW", page.evaluate("navigator.serviceWorker ? 'ja' : 'nein'"), "| Server", (rsp.headers.get("server") if rsp else ""),
-                          "| Länge", len(rsp.text()) if rsp else 0)
-                except Exception as e:  # noqa: BLE001
-                    print("NAV-PROBE", label, "Fehler", str(e)[:200])
             _messwerte(shop, res, bc, label, sfx, mess)
             if sfx == "d":
                 _a11y(shop, res, page, bc)
+            sparen[0] = True
             _menu_test(shop, res, page, bc, label, sfx)
             _mehr_laden(shop, res, page, bc, label, sfx)
             _wishlist_test(shop, res, page, bc, label, sfx)
             _buy_test(shop, res, page, bc, label, sfx)
             ctx.close()
+            if sfx == "d":
+                time.sleep(bc.get("pause_zwischen_geraeten_s", 40))
         try:
             _consent_test(browser, shop, res, bc)
         except Exception as e:  # noqa: BLE001
             res.check("R05", None, f"Test abgebrochen: {type(e).__name__}: {e}"[:160])
         browser.close()
 
+    if res.stats.get("browser_geblockt"):
+        res.add("MITTEL", "Monitor", f"Bot-Schutz des Shops hat den Browser-Test {res.stats['browser_geblockt']}-mal ausgesperrt (HTTP 403)",
+                shop.base, "Betroffene Schritte stehen als „nicht prüfbar“ im Prüfkatalog. Der Shop zeigt dann eine Wartungsseite.",
+                "Hosting/Agentur bitten, im Azure Application Gateway (WAF) den User-Agent „SuperNatural-ShopMonitor“ freizugeben.")
     _pagespeed(shop, res, bc)
     return res
 
@@ -215,7 +212,7 @@ def _a11y(shop, res, page, bc):
     funde, seiten = {}, 0
     for path in bc.get("pages", []):
         try:
-            page.goto(shop.url(path), wait_until="load", timeout=45000)
+            _gehe(page, shop.url(path), bc)
             _dismiss_consent(page, bc)
             page.evaluate(src)
             out = page.evaluate("""async () => {
@@ -260,12 +257,12 @@ def _consent_test(browser, shop, res, bc):
         return hosts, cookies
 
     try:
-        page.goto(url, wait_until="load", timeout=45000)
+        _gehe(page, url, bc)
         page.wait_for_timeout(4000)
         hosts, cookies = stand()
-        banner_da = any(page.get_by_role("button", name=t, exact=False).count() for t in bc.get("consent_buttons", []))
+        banner_da = _consent_knopf(page, bc) is not None
         if not banner_da:
-            hinweis = ("Dem Testserver (steht in den USA) wird kein Cookie-Banner angezeigt, deshalb nicht belastbar prüfbar"
+            hinweis = ("Im Testbrowser wurde kein Cookie-Banner mit Ablehnen-Knopf gefunden, deshalb nicht prüfbar"
                        + (" · dort geladen: " + ", ".join(hosts[:4]) if hosts else ""))
             res.check("R05", None, hinweis)
             res.check("R06", None, "kein Cookie-Banner angezeigt · " + _diagnose(page))
@@ -281,7 +278,7 @@ def _consent_test(browser, shop, res, bc):
         if not _dismiss_consent(page, bc):
             res.check("R06", None, "Cookie-Banner nicht gefunden")
         else:
-            page.goto(url, wait_until="load", timeout=45000)
+            _gehe(page, url, bc)
             page.wait_for_timeout(4000)
             hosts, cookies = stand()
             if hosts or cookies:
@@ -295,17 +292,48 @@ def _consent_test(browser, shop, res, bc):
         ctx.close()
 
 
-def _dismiss_consent(page, bc):
+class Geblockt(Exception):
+    """Der Bot-Schutz des Shops (Azure Application Gateway) hat den Testbrowser ausgesperrt (HTTP 403/429)."""
+
+
+def _gehe(page, url, bc):
+    """Seite öffnen: kurze Pause davor (schont den Shop), bei 403/429 einmal warten und wiederholen."""
+    page.wait_for_timeout(int(1000 * bc.get("pause_s", 2.5)))
+    rsp = page.goto(url, wait_until="load", timeout=45000)
+    if rsp is not None and rsp.status in (403, 429):
+        page.wait_for_timeout(int(1000 * bc.get("block_warten_s", 50)))
+        rsp = page.goto(url, wait_until="load", timeout=45000)
+        if rsp is not None and rsp.status in (403, 429):
+            raise Geblockt(f"HTTP {rsp.status}")
+    return rsp
+
+
+GEBLOCKT_TXT = "nicht prüfbar: der Bot-Schutz des Shops hat den Testbrowser ausgesperrt (HTTP 403)"
+
+
+def _consent_knopf(page, bc):
+    """Ablehnen-Knopf des Cookie-Banners (CookieFirst liegt in einem <dialog>, deshalb auch per Text suchen)."""
     for txt in bc.get("consent_buttons", []):
-        try:
-            btn = page.get_by_role("button", name=txt, exact=False)
-            if btn.count() and btn.first.is_visible():
-                btn.first.click(timeout=2000)
-                page.wait_for_timeout(500)
-                return True
-        except Exception:  # noqa: BLE001
-            pass
-    return False
+        for loc in (page.get_by_role("button", name=txt, exact=False), page.locator(f'button:has-text("{txt}")')):
+            try:
+                for i in range(min(loc.count(), 4)):
+                    if loc.nth(i).is_visible():
+                        return loc.nth(i)
+            except Exception:  # noqa: BLE001
+                pass
+    return None
+
+
+def _dismiss_consent(page, bc):
+    btn = _consent_knopf(page, bc)
+    if btn is None:
+        return False
+    try:
+        btn.click(timeout=3000)
+        page.wait_for_timeout(600)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 DIAG_JS = """
@@ -347,6 +375,10 @@ def _bereit(page, bc):
 
 
 def _fail(res, nr, name, label, url, err, titel, todo, sev="HOCH", page=None):
+    if isinstance(err, Geblockt):
+        res.step(nr, f"{name} ({label})", None, GEBLOCKT_TXT)
+        res.stats["browser_geblockt"] = res.stats.get("browser_geblockt", 0) + 1
+        return
     kurz = str(err).split("Call log")[0].strip()[:110]
     diag = _diagnose(page) if page is not None else ""
     res.step(nr, f"{name} ({label})", False, (kurz + " · " + diag)[:420])
@@ -358,7 +390,7 @@ def _menu_test(shop, res, page, bc, label, sfx):
     url = shop.url(shop.locale + "/")
     nr, name = "22" + sfx, "Menü öffnet und führt zur Kategorie"
     try:
-        page.goto(url, wait_until="load", timeout=45000)
+        _gehe(page, url, bc)
         _bereit(page, bc)
         def sichtbare(sel):
             loc = page.locator(sel)
@@ -415,7 +447,7 @@ def _mehr_laden(shop, res, page, bc, label, sfx):
     url = shop.url(path)
     nr, name = "19" + sfx, "„Mehr laden“ funktioniert"
     try:
-        page.goto(url, wait_until="load", timeout=45000)
+        _gehe(page, url, bc)
         _bereit(page, bc)
         btn = page.locator("button.load-more:visible, [data-load-more]:visible").first
         if btn.count() == 0:
@@ -443,7 +475,7 @@ def _wishlist_test(shop, res, page, bc, label, sfx):
     if not url:
         return
     try:
-        page.goto(url, wait_until="load", timeout=45000)
+        _gehe(page, url, bc)
         _bereit(page, bc)
         btn = page.locator(".product-wishlist-action:visible").first
         btn.scroll_into_view_if_needed()
@@ -456,7 +488,7 @@ def _wishlist_test(shop, res, page, bc, label, sfx):
         return
     wl = shop.url(shop.locale + "/wishlist")
     try:
-        page.goto(wl, wait_until="load", timeout=45000)
+        _gehe(page, wl, bc)
         page.wait_for_selector(".product-wishlist-btn-remove, .product-box", state="attached")
         if page.locator(".product-box").count() == 0:
             raise RuntimeError("Merkzettel-Seite zeigt den gemerkten Artikel nicht")
@@ -475,13 +507,17 @@ def _buy_test(shop, res, page, bc, label, sfx):
     if not url:
         return
     try:
-        page.goto(url, wait_until="load", timeout=45000)
+        _gehe(page, url, bc)
         _bereit(page, bc)
         page.locator(".btn-buy:visible").first.click(timeout=10000)
         page.wait_for_selector(".offcanvas.show .line-item-product, .offcanvas.show .line-item", timeout=15000)
         res.ok("Kaufprozess & Usability", f"[{label}] Warenkorb-Button funktioniert (Offcanvas mit Produkt)")
         res.stats[f"atc_{label.lower()}"] = 1
         res.step("15" + sfx, f"Klick auf „In den Warenkorb“ ({label})", True, "Warenkorb öffnet sich mit Produkt")
+    except Geblockt:
+        res.step("15" + sfx, f"Klick auf „In den Warenkorb“ ({label})", None, GEBLOCKT_TXT)
+        res.stats["browser_geblockt"] = res.stats.get("browser_geblockt", 0) + 1
+        return
     except Exception as e:  # noqa: BLE001
         res.add("KRITISCH", "Kaufprozess", f"[{label}] Klick auf 'In den Warenkorb' funktioniert im Browser nicht",
                 url, str(e)[:250],
@@ -496,7 +532,7 @@ def _buy_test(shop, res, page, bc, label, sfx):
         return
     cart = shop.url(f"{shop.locale}/checkout/cart")
     try:
-        page.goto(cart, wait_until="load", timeout=45000)
+        _gehe(page, cart, bc)
         vorher = page.locator(".line-item-product").count()
         if vorher == 0:
             raise RuntimeError("Warenkorb-Seite zeigt den Artikel nicht")

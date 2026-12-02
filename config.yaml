@@ -176,7 +176,10 @@ browser:
   lcp_schlecht_s: 4.0
   seitengewicht_max_mb: 4
   kleine_tippflaechen_max: 15
-  consent_buttons: ["Nur notwendige", "Ablehnen", "Alle ablehnen", "Nur essenzielle", "Notwendige", "Reject", "Decline", "Only necessary", "Necessary only", "Deny"]
+  consent_buttons: ["Ablehnen", "Alle ablehnen", "Nur notwendige", "Nur essenzielle", "Reject", "Decline", "Only necessary", "Deny"]
+  pause_s: 2.5                # Pause vor jedem Seitenaufruf im Testbrowser (schont den Shop / Bot-Schutz)
+  block_warten_s: 50          # Wartezeit, wenn der Bot-Schutz mit 403 antwortet (dann ein zweiter Versuch)
+  pause_zwischen_geraeten_s: 40
   ignore_console: ["cookiefirst", "favicon", "gtm", "gtag"]
 
 # --- Core Web Vitals über PageSpeed Insights (täglich, optional) -------
