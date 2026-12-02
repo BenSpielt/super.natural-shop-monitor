@@ -121,6 +121,19 @@ def main():
             print("SCHRITT", st_[0], "OK" if st_[2] is True else "FEHLER" if st_[2] is False else st_[2], "|", st_[3])
         for cid_, (ok_, det_) in sorted(total.checks.items()):
             print("CHECK", cid_, ok_, "|", det_)
+        import re as _re, requests as _rq
+        _uas = {"iphone15": "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1",
+                "iphone18": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+                "android": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+                "desktop": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"}
+        for _n, _ua in _uas.items():
+            for _suf in ("", " " + shop.ua):
+                try:
+                    _r = _rq.get(shop.url(shop.locale + "/"), headers={"User-Agent": _ua + _suf, "Accept-Language": "de-DE,de"}, timeout=20)
+                    _t = _re.search(r"<title[^>]*>([^<]*)", _r.text)
+                    print("UA-PROBE", _n, "+monitor" if _suf else "pur", _r.status_code, (_t.group(1).strip()[:30] if _t else "?"), _r.headers.get("server", ""), _r.headers.get("cf-cache-status", ""), len(_r.text))
+                except Exception as _e:  # noqa: BLE001
+                    print("UA-PROBE", _n, type(_e).__name__)
         print("DEBUG-Lauf: nichts gespeichert.")
         return
 
