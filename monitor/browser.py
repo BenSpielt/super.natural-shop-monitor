@@ -253,7 +253,7 @@ def _consent_test(browser, shop, res, bc):
             hinweis = ("Dem Testserver (steht in den USA) wird kein Cookie-Banner angezeigt, deshalb nicht belastbar prüfbar"
                        + (" · dort geladen: " + ", ".join(hosts[:4]) if hosts else ""))
             res.check("R05", None, hinweis)
-            res.check("R06", None, "kein Cookie-Banner angezeigt · " + _diagnose(page)[:150])
+            res.check("R06", None, "kein Cookie-Banner angezeigt · " + _diagnose(page))
             return
         if hosts or cookies:
             det = ("Aufrufe an: " + ", ".join(hosts[:6]) if hosts else "") + (" · Cookies: " + ", ".join(cookies[:6]) if cookies else "")
@@ -301,7 +301,9 @@ DIAG_JS = """
   const dialoge = [...document.querySelectorAll('.modal.show, [role=dialog], [aria-modal=true], .offcanvas.show, [class*=cookie], [id*=cookie], [class*=consent], [id*=consent], [id*=usercentrics], [id*=onetrust], [id*=CybotCookiebot]')]
     .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 50 && r.height > 30 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden'; })
     .slice(0, 3).map((e) => kurz(e) + ' „' + (e.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 50) + '“');
-  return 'vorn: ' + kurz(top) + ' > ' + kurz(mitte) + (dialoge.length ? ' · Overlays: ' + dialoge.join(' | ') : ' · keine Overlays') + ' · Seite: ' + location.pathname.slice(0, 40);
+  const knoepfe = [...document.querySelectorAll('dialog button, [class*=cookiefirst] button')].slice(0, 6).map((b) => (b.innerText || '').trim().slice(0, 22)).filter(Boolean);
+  const text = (document.body.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 90);
+  return 'Titel: ' + document.title.slice(0, 40) + ' · Text: ' + text + (knoepfe.length ? ' · Knöpfe: ' + knoepfe.join(' | ') : '') + ' · vorn: ' + kurz(top) + ' > ' + kurz(mitte) + (dialoge.length ? ' · Overlays: ' + dialoge.join(' | ') : ' · keine Overlays') + ' · Seite: ' + location.pathname.slice(0, 40);
 }
 """
 
@@ -332,7 +334,7 @@ def _bereit(page, bc):
 def _fail(res, nr, name, label, url, err, titel, todo, sev="HOCH", page=None):
     kurz = str(err).split("Call log")[0].strip()[:110]
     diag = _diagnose(page) if page is not None else ""
-    res.step(nr, f"{name} ({label})", False, (kurz + " · " + diag)[:200])
+    res.step(nr, f"{name} ({label})", False, (kurz + " · " + diag)[:420])
     res.add(sev, "Kaufprozess", f"[{label}] {titel}", url, (kurz + " · " + diag)[:400], todo)
 
 
@@ -363,17 +365,18 @@ def _menu_test(shop, res, page, bc, label, sfx):
             tops = sichtbare(".main-navigation-menu a.main-navigation-link")
             if len(tops) < 2:
                 raise RuntimeError(f"Hauptmenü zeigt nur {len(tops)} Einträge")
-            for t in tops[1:4]:  # Hover/Klick auf Hauptpunkt öffnet das Flyout
-                t.hover()
-                page.wait_for_timeout(600)
-                if sichtbare(".navigation-flyout " + kat_sel):
+            offen = ".main-navigation-menu .dropdown-menu.show a[href]:not([href='#']), .navigation-flyout.is-open a[href], .navigation-flyout a[href]"
+            sichtbar = []
+            for t in tops[1:4]:
+                if (t.get_attribute("href") or "") not in ("#", ""):
+                    continue
+                t.click()
+                page.wait_for_timeout(900)
+                sichtbar = [l for l in sichtbare(offen) if (l.get_attribute("href") or "").rstrip("/").count("/") >= 4]
+                if sichtbar:
                     break
-                if (t.get_attribute("href") or "") in ("#", ""):
-                    t.click()
-                    page.wait_for_timeout(600)
-                    if sichtbare(".navigation-flyout " + kat_sel):
-                        break
-            sichtbar = sichtbare(".navigation-flyout " + kat_sel) or sichtbare(".main-navigation-menu " + kat_sel)
+            if not sichtbar:
+                sichtbar = sichtbare(".main-navigation-menu " + kat_sel)
         if not sichtbar:
             raise RuntimeError("keine Kategorie im geöffneten Menü sichtbar")
         ziel = sichtbar[0]

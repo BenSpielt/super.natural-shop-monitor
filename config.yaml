@@ -176,7 +176,7 @@ browser:
   lcp_schlecht_s: 4.0
   seitengewicht_max_mb: 4
   kleine_tippflaechen_max: 15
-  consent_buttons: ["Nur notwendige", "Ablehnen", "Alle ablehnen", "Nur essenzielle"]
+  consent_buttons: ["Nur notwendige", "Ablehnen", "Alle ablehnen", "Nur essenzielle", "Notwendige", "Reject", "Decline", "Only necessary", "Necessary only", "Deny"]
   ignore_console: ["cookiefirst", "favicon", "gtm", "gtag"]
 
 # --- Core Web Vitals über PageSpeed Insights (täglich, optional) -------
