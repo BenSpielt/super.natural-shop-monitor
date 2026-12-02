@@ -142,6 +142,8 @@ browser:
   pages:
     - "/de-de/"
     - "/de-de/Bekleidung/Damen/Baselayer-Waesche/"
+  # Warenkorb-Klicktest nimmt automatisch den ersten Testartikel (siehe journey.testartikel).
+  # Nur als Notfall-Ersatz, falls kein Testartikel gefunden wird:
   buy_test_pdp: "/de-de/TUNDRA175-LS/SNK001020W01110"
   # Tracking blockieren, damit der Monitor GA4/Ads-Daten nicht verfälscht
   block_hosts:

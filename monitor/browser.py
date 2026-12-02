@@ -36,6 +36,16 @@ def run(shop: Shop) -> Result:
     ignore = [s.lower() for s in bc.get("ignore_console", [])]
     shop_host = urlparse(shop.base).hostname
 
+    # Testartikel wie in der Journey: erster lieferbarer Live-Artikel (Damen/Herren)
+    try:
+        from .journey import testartikel
+        live = [t for t in testartikel(shop, shop.session()) if not t.get("fehler")]
+    except Exception:  # noqa: BLE001
+        live = []
+    if live:
+        bc = {**bc, "buy_test_pdp": live[0]["path"],
+              "pages": list(bc.get("pages", [])) + [live[0]["path"]]}
+
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         for label, ctx_args in (
