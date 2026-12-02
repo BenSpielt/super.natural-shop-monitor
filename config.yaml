@@ -5,7 +5,7 @@
 
 # Startdatum: Geplante Läufe (stündlich/täglich) passieren vorher nichts.
 # Manuelle Testläufe über "Run workflow" funktionieren immer.
-start_date: "2027-01-01"
+start_date: "2026-12-02"
 
 shop:
   base_url: "https://supernatural-merino.com"
