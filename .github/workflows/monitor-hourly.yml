@@ -1,0 +1,39 @@
+name: Shop-Monitor stündlich (Erreichbarkeit + Kaufprozess)
+
+on:
+  schedule:
+    - cron: "17 * * * *"      # jede Stunde zur Minute 17 (UTC)
+  workflow_dispatch: {}       # manuell startbar über "Run workflow"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shop-monitor-hourly
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Prüfung ausführen
+        env:
+          MONITOR_SHEET_ID: ${{ secrets.MONITOR_SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          HEALTHCHECK_URL_HOURLY: ${{ secrets.HEALTHCHECK_URL_HOURLY }}
+          HEALTHCHECK_URL_DAILY: ${{ secrets.HEALTHCHECK_URL_DAILY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+        run: python run.py --suite hourly
+      # Keine Report-Artefakte: im öffentlichen Repo wären sie für alle herunterladbar.
