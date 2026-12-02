@@ -14,13 +14,14 @@ from datetime import date
 
 import yaml
 
-from monitor import alerts, browser, categories, crawl, inhalt, journey, linkcheck, metrics, report, screenshots, seo, smoke, technik
+from monitor import alerts, browser, categories, crawl, inhalt, journey, linkcheck, metrics, navigation, report, screenshots, seo, smoke, technik
 from monitor import store as store_mod
 from monitor.core import Result, Shop
 
 SUITES = {
     "smoke": [smoke],
     "journey": [journey],
+    "navigation": [navigation],
     "crawl": [crawl],
     "browser": [browser],
     "links": [linkcheck],
@@ -28,7 +29,7 @@ SUITES = {
     "seo": [seo],
     "inhalt": [inhalt],
     "technik": [technik],
-    "hourly": [smoke, journey, linkcheck, seo, inhalt, categories],
+    "hourly": [smoke, journey, navigation, linkcheck, seo, inhalt, categories],
     "daily": [crawl, browser, technik],
 }
 

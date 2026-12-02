@@ -195,7 +195,7 @@ def publish(store, suite, values, status, res, started, report_url="", now=None)
     steps = {s[0]: s for s in res.steps}
     jr = [r for r in store.read("Journey") if r and str(r[0]).zfill(2) not in steps]
     for nr, name, ok, detail in res.steps:
-        jr.append([nr, name, "OK" if ok is True else "FEHLER" if ok is False else "nicht prüfbar", detail, suite, stamp])
+        jr.append([nr, name, "OK" if ok is True else "FEHLER" if ok is False else "HINWEIS" if ok == "hinweis" else "nicht prüfbar", detail, suite, stamp])
     jr.sort(key=lambda r: str(r[0]).zfill(2))
 
     # Läufe

@@ -160,6 +160,10 @@ def run(shop: Shop) -> Result:
                 "Mit Topseller-Liste abgleichen. Dauerhaft weg? 301 statt 404, Seiten mit Rankings nicht löschen.")
 
     ok200 = sum(1 for r in rows if r["status"] == 200)
+    n_kaputt = len(groups.get("link_broken", [])) + len(groups.get("sm_404", [])) + len(groups.get("sm_5xx", []))
+    res.step("26", "Links auf allen Seiten funktionieren", n_kaputt == 0,
+             (f"{n_kaputt} kaputte Ziele" if n_kaputt else "keine kaputten Links")
+             + f" · {len(rows)} Seiten aus der Sitemap und {len(extra_rows)} weitere interne Links geprüft")
     res.ok("Erreichbarkeit & Technik", f"{ok200} von {len(rows)} Sitemap-URLs mit HTTP 200")
     if extra_rows:
         res.ok("Kaufprozess & Usability", f"{len(extra_rows)} zusätzliche interne Links geprüft")

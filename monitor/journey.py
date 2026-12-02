@@ -259,6 +259,23 @@ def _cart_flow(shop: Shop, res: Result, item, sel):
             sess.post(shop.url(a), timeout=shop.timeout, allow_redirects=False)
         except Exception:  # noqa: BLE001
             pass
+    # 24: Entfernen hat funktioniert? Warenkorb muss jetzt leer sein
+    r, _, err = shop.get(sess, f"{loc}/checkout/cart")
+    if r is None or r.status_code >= 400:
+        res.step("24", "Artikel aus dem Warenkorb entfernen", None, f"Warenkorb nicht abrufbar ({status_label(r, err)})")
+    else:
+        rest = soup(r.text).select(sel.get("cart_item", ".line-item-product"))
+        if not ids:
+            res.step("24", "Artikel aus dem Warenkorb entfernen", False, "kein Entfernen-Button im Warenkorb gefunden")
+            res.add("HOCH", "Kaufprozess", "Im Warenkorb fehlt der Entfernen-Button", shop.url(f"{loc}/checkout/cart"), "",
+                    "Warenkorb im Browser prüfen: Kunden müssen Artikel löschen können.")
+        elif rest:
+            res.step("24", "Artikel aus dem Warenkorb entfernen", False, f"nach dem Entfernen noch {len(rest)} Artikel im Warenkorb")
+            res.add("HOCH", "Kaufprozess", "Artikel lässt sich nicht aus dem Warenkorb entfernen",
+                    shop.url(f"{loc}/checkout/cart"), f"„{name}“ nach Löschen noch im Warenkorb",
+                    "Selbst testen (Desktop + Handy), Agentur informieren.")
+        else:
+            res.step("24", "Artikel aus dem Warenkorb entfernen", True, "Warenkorb nach dem Löschen leer")
 
 
 def testartikel(shop: Shop, sess) -> list[dict]:

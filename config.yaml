@@ -137,6 +137,12 @@ crawl:
   max_extra_links: 1500
   max_findings_per_type: 25   # danach nur noch Sammelmeldung + CSV
 
+# --- Stöbern: Menü, „Mehr laden“, SEO-Texte, Breadcrumbs (stündlich) ----
+navigation:
+  max_links: 150              # Menü-Links, die stündlich geprüft werden
+  mehr_laden_kategorien: 3    # in so vielen Kategorien „Mehr laden“ (Seite 2) testen
+  seo_text_min_woerter: 80    # darunter gilt eine Kategorie als „ohne SEO-Text“
+
 # --- Browser-Test (täglich, echter Chrome) -----------------------------
 browser:
   pages:
