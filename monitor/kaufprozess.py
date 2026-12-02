@@ -190,12 +190,12 @@ def run(shop: Shop) -> Result:
         liefer = " ".join(liefer.get_text(" ", strip=True).split())[:40] if liefer else ""
         groesse = any(re.search(r"größentabelle|groessentabelle|size.?guide", (a.get_text(" ") + " " + (a.get("href") or "")), re.I)
                       for a in (doc.select_one("main") or doc).select("a, button"))
-        fehlt = [n for n, v in (("Beschreibung", dlen >= 100), ("Lieferzeit", bool(liefer)), ("Größentabelle", groesse)) if not v]
+        fehlt = [n for n, v in (("Beschreibung", dlen >= 100), ("Lieferzeit", bool(liefer)), ("Größentabelle auf der Produktseite (nur im Footer verlinkt)", groesse)) if not v]
         res.step("32", "Beschreibung, Lieferzeit und Größentabelle", "hinweis" if fehlt else True,
                  ("fehlt: " + ", ".join(fehlt)) if fehlt else f"Beschreibung {dlen} Zeichen · „{liefer}“ · Größentabelle verlinkt")
         if fehlt:
-            res.add("MITTEL", "Kaufprozess", f"Produktseite ohne {', '.join(fehlt)} ({t['name']})", t["url"], "",
-                    "Fehlende Angaben kosten Conversion und erhöhen Retouren. Produktdaten bzw. Template ergänzen.")
+            res.add("NIEDRIG", "Kaufprozess", f"Produktseite ohne {', '.join(fehlt)} ({t['name']})", t["url"], "",
+                    "Größentabelle direkt bei der Größenauswahl verlinken: weniger Unsicherheit, weniger Retouren. Produktdaten bzw. Template ergänzen.")
 
     # --- 36 Kasse: bewusst zurückgestellt --------------------------------
     res.step("36", "Kasse: Adresse, Versand- und Zahlarten", None,
@@ -212,8 +212,9 @@ def run(shop: Shop) -> Result:
             fehlt.append("Login-Formular")
         if d.select_one('form[action*="account/register"] input[name=email]') is None:
             fehlt.append("Registrierung")
-        if d.select_one('form[action*="newsletter"] input[type=email]') is None:
-            fehlt.append("Newsletter-Anmeldung im Footer")
+    r, _, err = shop.get(sess, loc + "/")
+    if r is None or not r.ok or soup(r.text).select_one('form[action*="newsletter"] input[type=email]') is None:
+        fehlt.append("Newsletter-Anmeldung auf der Startseite")
     r, _, err = shop.get(sess, f"{loc}/account/recover")
     if r is None or not r.ok or soup(r.text).select_one('form[action*="account/recover"]') is None:
         fehlt.append("Passwort vergessen")

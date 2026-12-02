@@ -264,7 +264,11 @@ def _cart_flow(shop: Shop, res: Result, item, sel):
             ok_p = rp.status_code < 500 and bool(meld)
             res.step("34", "Gutscheinfeld reagiert", ok_p if rp.status_code >= 500 or meld else "hinweis",
                      ("ungültiger Testcode wird abgelehnt: „" + " ".join(meld[0].split())[:70] + "“") if meld
-                     else (f"Serverfehler HTTP {rp.status_code}" if rp.status_code >= 500 else "keine Rückmeldung auf ungültigen Code"))
+                     else (f"Serverfehler HTTP {rp.status_code}" if rp.status_code >= 500 else "ungültiger Testcode: keine Fehlermeldung sichtbar"))
+            if rp.status_code < 500 and not meld:
+                res.add("NIEDRIG", "Kaufprozess", "Ungültiger Gutscheincode: keine Fehlermeldung im Warenkorb", shop.url(f"{loc}/checkout/cart"),
+                        "Test mit einem erfundenen Code, der Warenkorb zeigt danach keinen Hinweis.",
+                        "Selbst testen: falschen Code eingeben. Ohne Rückmeldung wissen Kunden nicht, warum der Rabatt fehlt (Agentur).")
             if rp.status_code >= 500:
                 res.add("HOCH", "Kaufprozess", f"Gutschein einlösen führt zu Serverfehler (HTTP {rp.status_code})",
                         shop.url(f"{loc}/checkout/cart"), "", "Gutscheinfeld im Warenkorb testen, Agentur informieren.")
