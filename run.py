@@ -67,6 +67,10 @@ def main():
         total.step("01", "Startseite lädt", False, err or f"HTTP {r.status_code}")
     else:
         modules = SUITES[a.suite]
+    # Fehlersuche: nur einzelne Module laufen lassen, nichts speichern, Schritte ins Log (nur bei manuellem Start)
+    debug = cfg.get("debug_nur") if os.environ.get("GITHUB_EVENT_NAME") != "schedule" else None
+    if debug and modules:
+        modules = [m for m in modules if m.__name__.split(".")[-1] in debug]
     gelaufen = {"metrics"}
     for mod in modules:
         name = mod.__name__.split(".")[-1]
@@ -112,6 +116,13 @@ def main():
     for alarm in alarms:
         total.add(*alarm)
     total.stats["pruefungen"] = katalog.build(total, gelaufen)
+    if debug:
+        for st_ in sorted(total.steps):
+            print("SCHRITT", st_[0], "OK" if st_[2] is True else "FEHLER" if st_[2] is False else st_[2], "|", st_[3])
+        for cid_, (ok_, det_) in sorted(total.checks.items()):
+            print("CHECK", cid_, ok_, "|", det_)
+        print("DEBUG-Lauf: nichts gespeichert.")
+        return
 
     rep = report.write_all(total, shop.base, a.out)
     oeffentlich = cfg.get("alerts", {}).get("repo_oeffentlich", False)

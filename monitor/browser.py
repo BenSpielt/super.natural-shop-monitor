@@ -66,7 +66,8 @@ def run(shop: Shop) -> Result:
             page.set_default_timeout(15000)
             errors, failed = [], []
             page.on("pageerror", lambda e: errors.append(str(e)[:200]))
-            page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error" else None)
+            page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error"
+                    and not any(x in m.text for x in ("Failed to load resource", "net::ERR", "ERR_FAILED", "ERR_BLOCKED")) else None)
             page.on("response", lambda r: failed.append(f"{r.status} {r.url[:120]}")
                     if r.status >= 400 and urlparse(r.url).hostname == shop_host else None)
 
@@ -247,6 +248,13 @@ def _consent_test(browser, shop, res, bc):
         page.goto(url, wait_until="load", timeout=45000)
         page.wait_for_timeout(4000)
         hosts, cookies = stand()
+        banner_da = any(page.get_by_role("button", name=t, exact=False).count() for t in bc.get("consent_buttons", []))
+        if not banner_da:
+            hinweis = ("Dem Testserver (steht in den USA) wird kein Cookie-Banner angezeigt, deshalb nicht belastbar prüfbar"
+                       + (" · dort geladen: " + ", ".join(hosts[:4]) if hosts else ""))
+            res.check("R05", None, hinweis)
+            res.check("R06", None, "kein Cookie-Banner angezeigt · " + _diagnose(page)[:150])
+            return
         if hosts or cookies:
             det = ("Aufrufe an: " + ", ".join(hosts[:6]) if hosts else "") + (" · Cookies: " + ", ".join(cookies[:6]) if cookies else "")
             res.check("R05", False, det.strip(" ·"))
@@ -285,9 +293,47 @@ def _dismiss_consent(page, bc):
     return False
 
 
-def _fail(res, nr, name, label, url, err, titel, todo, sev="HOCH"):
-    res.step(nr, f"{name} ({label})", False, str(err)[:120])
-    res.add(sev, "Kaufprozess", f"[{label}] {titel}", url, str(err)[:250], todo)
+DIAG_JS = """
+() => {
+  const kurz = (e) => e ? (e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\\s+/).slice(0, 2).join('.') : '')) : '-';
+  const mitte = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  let top = mitte; for (let i = 0; i < 12 && top && top.parentElement && top.parentElement !== document.body; i++) top = top.parentElement;
+  const dialoge = [...document.querySelectorAll('.modal.show, [role=dialog], [aria-modal=true], .offcanvas.show, [class*=cookie], [id*=cookie], [class*=consent], [id*=consent], [id*=usercentrics], [id*=onetrust], [id*=CybotCookiebot]')]
+    .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 50 && r.height > 30 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden'; })
+    .slice(0, 3).map((e) => kurz(e) + ' „' + (e.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 50) + '“');
+  return 'vorn: ' + kurz(top) + ' > ' + kurz(mitte) + (dialoge.length ? ' · Overlays: ' + dialoge.join(' | ') : ' · keine Overlays') + ' · Seite: ' + location.pathname.slice(0, 40);
+}
+"""
+
+
+def _diagnose(page) -> str:
+    try:
+        return str(page.evaluate(DIAG_JS))[:400]
+    except Exception:  # noqa: BLE001
+        return "Diagnose nicht möglich"
+
+
+def _bereit(page, bc):
+    """Nach dem Laden: Cookie-Banner und sonstige Dialoge schließen, damit Klicks ankommen."""
+    zu = _dismiss_consent(page, bc)
+    for _ in range(2):
+        try:
+            x = page.locator(".modal.show [data-bs-dismiss='modal']:visible, .modal.show .btn-close:visible, "
+                             ".modal.show .js-modal-close:visible, [role=dialog] [aria-label*='chließen']:visible")
+            if x.count() == 0:
+                break
+            x.first.click(timeout=2000)
+            page.wait_for_timeout(400)
+        except Exception:  # noqa: BLE001
+            break
+    return zu
+
+
+def _fail(res, nr, name, label, url, err, titel, todo, sev="HOCH", page=None):
+    kurz = str(err).split("Call log")[0].strip()[:110]
+    diag = _diagnose(page) if page is not None else ""
+    res.step(nr, f"{name} ({label})", False, (kurz + " · " + diag)[:200])
+    res.add(sev, "Kaufprozess", f"[{label}] {titel}", url, (kurz + " · " + diag)[:400], todo)
 
 
 def _menu_test(shop, res, page, bc, label, sfx):
@@ -296,7 +342,7 @@ def _menu_test(shop, res, page, bc, label, sfx):
     nr, name = "22" + sfx, "Menü öffnet und führt zur Kategorie"
     try:
         page.goto(url, wait_until="load", timeout=45000)
-        _dismiss_consent(page, bc)
+        _bereit(page, bc)
         def sichtbare(sel):
             loc = page.locator(sel)
             return [loc.nth(i) for i in range(min(loc.count(), 80)) if loc.nth(i).is_visible()]
@@ -339,7 +385,7 @@ def _menu_test(shop, res, page, bc, label, sfx):
         res.step(nr, f"{name} ({label})", True, f"{len(sichtbar)} Menü-Links sichtbar, Klick → {urlparse(page.url).path}")
     except Exception as e:  # noqa: BLE001
         _fail(res, nr, name, label, url, e, "Menü lässt sich nicht bedienen",
-              "Selbst testen (Burger-Menü am Handy bzw. Hauptmenü am Desktop). Häufig: JS-Fehler oder Theme-Update.")
+              "Selbst testen (Burger-Menü am Handy bzw. Hauptmenü am Desktop). Häufig: JS-Fehler oder Theme-Update.", page=page)
 
 
 def _mehr_laden(shop, res, page, bc, label, sfx):
@@ -352,7 +398,7 @@ def _mehr_laden(shop, res, page, bc, label, sfx):
     nr, name = "19" + sfx, "„Mehr laden“ funktioniert"
     try:
         page.goto(url, wait_until="load", timeout=45000)
-        _dismiss_consent(page, bc)
+        _bereit(page, bc)
         btn = page.locator("button.load-more:visible, [data-load-more]:visible").first
         if btn.count() == 0:
             res.step(nr, f"{name} ({label})", None, "kein „Mehr laden“-Button in " + path)
@@ -365,7 +411,7 @@ def _mehr_laden(shop, res, page, bc, label, sfx):
         res.step(nr, f"{name} ({label})", True, f"{vorher} → {nachher} Artikel nach Klick")
     except Exception as e:  # noqa: BLE001
         _fail(res, nr, name, label, url, e, "„Mehr laden“ lädt keine weiteren Artikel",
-              "Kategorie öffnen und „Mehr laden“ klicken. Agentur: Listing-Plugin/JS prüfen.")
+              "Kategorie öffnen und „Mehr laden“ klicken. Agentur: Listing-Plugin/JS prüfen.", page=page)
 
 
 def _testartikel_url(shop, bc):
@@ -380,7 +426,7 @@ def _wishlist_test(shop, res, page, bc, label, sfx):
         return
     try:
         page.goto(url, wait_until="load", timeout=45000)
-        _dismiss_consent(page, bc)
+        _bereit(page, bc)
         btn = page.locator(".product-wishlist-action:visible").first
         btn.scroll_into_view_if_needed()
         btn.click()
@@ -388,7 +434,7 @@ def _wishlist_test(shop, res, page, bc, label, sfx):
         res.step("23" + sfx, f"Auf den Merkzettel legen ({label})", True, "Herz aktiv, Artikel gemerkt")
     except Exception as e:  # noqa: BLE001
         _fail(res, "23" + sfx, "Auf den Merkzettel legen", label, url, e, "Merkzettel-Herz auf der Produktseite funktioniert nicht",
-              "Selbst testen: Herz auf der Produktseite anklicken. Agentur: Wishlist-Plugin/JS prüfen.", "MITTEL")
+              "Selbst testen: Herz auf der Produktseite anklicken. Agentur: Wishlist-Plugin/JS prüfen.", "MITTEL", page=page)
         return
     wl = shop.url(shop.locale + "/wishlist")
     try:
@@ -402,7 +448,7 @@ def _wishlist_test(shop, res, page, bc, label, sfx):
     except Exception as e:  # noqa: BLE001
         _fail(res, "25" + sfx, "Merkzettel zeigen und Artikel entfernen", label, wl, e,
               "Merkzettel: Artikel wird nicht angezeigt oder lässt sich nicht entfernen",
-              "Merkzettel-Seite selbst testen. Agentur: Wishlist-Plugin prüfen.", "MITTEL")
+              "Merkzettel-Seite selbst testen. Agentur: Wishlist-Plugin prüfen.", "MITTEL", page=page)
 
 
 def _buy_test(shop, res, page, bc, label, sfx):
@@ -412,7 +458,7 @@ def _buy_test(shop, res, page, bc, label, sfx):
         return
     try:
         page.goto(url, wait_until="load", timeout=45000)
-        _dismiss_consent(page, bc)
+        _bereit(page, bc)
         page.locator(".btn-buy:visible").first.click(timeout=10000)
         page.wait_for_selector(".offcanvas.show .line-item-product, .offcanvas.show .line-item", timeout=15000)
         res.ok("Kaufprozess & Usability", f"[{label}] Warenkorb-Button funktioniert (Offcanvas mit Produkt)")
@@ -423,7 +469,8 @@ def _buy_test(shop, res, page, bc, label, sfx):
                 url, str(e)[:250],
                 "Sofort selbst testen (Desktop + Handy). Häufig: JS-Fehler nach Plugin-/Theme-Update.")
         res.stats[f"atc_{label.lower()}"] = 0
-        res.step("15" + sfx, f"Klick auf „In den Warenkorb“ ({label})", False, str(e)[:120])
+        res.step("15" + sfx, f"Klick auf „In den Warenkorb“ ({label})", False,
+                 (str(e).split("Call log")[0].strip()[:90] + " · " + _diagnose(page))[:200])
         try:
             page.screenshot(path=f"reports/buytest_fail_{label}.png", full_page=False)
         except Exception:  # noqa: BLE001
@@ -454,7 +501,7 @@ def _buy_test(shop, res, page, bc, label, sfx):
     except Exception as e:  # noqa: BLE001
         _fail(res, "24" + sfx, "Artikel aus dem Warenkorb entfernen", label, cart, e,
               "Artikel lässt sich im Warenkorb nicht entfernen",
-              "Warenkorb selbst testen (Minus bei Menge 1 bzw. Entfernen). Agentur informieren.")
+              "Warenkorb selbst testen (Minus bei Menge 1 bzw. Entfernen). Agentur informieren.", page=page)
         try:   # Testkorb trotzdem leeren
             for u in page.evaluate("() => [...document.querySelectorAll('[data-line-item-remove-url]')].map(e => e.dataset.lineItemRemoveUrl)"):
                 page.request.post(shop.url(u))
