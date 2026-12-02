@@ -97,8 +97,9 @@ def run(shop: Shop) -> Result:
             nxt = d0.find("link", rel="next") or d0.select_one('a[href*="?p=2"], a[href*="&p=2"]')
             if nxt is not None:
                 pages.append((f"Kategorie {c0.rstrip('/').rsplit('/', 1)[-1]} Seite 2", nxt.get("href"), "HOCH"))
-    for t in jc.get("topseller", [])[:3]:
-        pages.append((f"Topseller {t['name']}", t["path"], "HOCH"))
+    from .journey import testartikel
+    for t in [t for t in testartikel(shop, sess) if not t.get("fehler")][:3]:
+        pages.append((t["name"], t["path"], "HOCH"))
     ok = 0
     sammel = {}
     for name, path, sev in pages:

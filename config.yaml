@@ -49,12 +49,14 @@ legal_pages:
 # --- Kaufprozess (stündlich) -------------------------------------------
 journey:
   search_terms: ["tundra", "merino", "socken"]
-  # Topseller: werden auf Erreichbarkeit, Preis und Lieferbarkeit geprüft.
-  # TODO Ben: im Januar durch die echten Topseller (Umsatz) ersetzen!
-  topseller:
-    - { name: "Tundra175 LS Kinder", path: "/de-de/TUNDRA175-LS/SNK001020W01110" }
-    - { name: "Tundra175 Tights Kinder", path: "/de-de/TUNDRA175-TIGHTS/SNK001030W01110" }
-    - { name: "Tundra175 Slip Damen", path: "/de-de/TUNDRA175-SLIP/SNW024450872S" }
+  # Testartikel: Pro Kategorie nimmt der Monitor bei jedem Lauf selbst den ersten
+  # lieferbaren Artikel, der gerade live ist (kein Pflegen nötig, Sortiment wechselt).
+  testartikel:
+    - { name: "Damen",  path: "/de-de/Bekleidung/Damen/" }
+    - { name: "Herren", path: "/de-de/Bekleidung/Herren/" }
+  testartikel_max_versuche: 8
+  # Optional: feste Pflicht-Artikel (z. B. Dauerbrenner). Leer lassen = nur Testartikel.
+  topseller: []
   # Kategorien, die nie leer sein dürfen
   categories:
     - "/de-de/Bekleidung/Damen/"

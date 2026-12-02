@@ -1,5 +1,5 @@
 """Stündlicher Kaufprozess-Test (ohne Bestellung):
-Suche -> Kategorie -> Topseller-PDP -> In den Warenkorb -> Warenkorb -> Checkout (Gast) -> Aufräumen.
+Suche -> Kategorie -> Testartikel-PDP (je Damen/Herren der erste lieferbare Live-Artikel) -> In den Warenkorb -> Warenkorb -> Checkout (Gast) -> Aufräumen.
 """
 from __future__ import annotations
 
@@ -76,21 +76,21 @@ def run(shop: Shop) -> Result:
                  ("leer/fehlerhaft: " + ", ".join(cat_bad)) if cat_bad else f"{len(jc['categories'])} Kategorien, "
                  f"{res.stats['kategorie_produkte']} Produkte auf Seite 1")
 
-    # --- 3. Topseller-PDPs -----------------------------------------------
+    # --- 3. Testartikel-PDPs ---------------------------------------------
     buyable = []
     pdp = {"ok": 0, "preis": 0, "bilder": 0, "varianten": 0, "lieferbar": 0, "n": 0}
     img_sel = sel.get("product_images", "img[itemprop=image], .gallery-slider-image, .product-detail-media img")
     var_sel = sel.get("variants", ".product-detail-configurator input, .product-detail-configurator select, "
                                   ".product-detail-configurator-option")
-    for p in jc.get("topseller", []):
-        path, name = p["path"], p["name"]
-        r, secs, err = shop.get(sess, path)
-        url = shop.url(path)
-        if err or r.status_code >= 400:
-            res.add("KRITISCH", "Topseller", f"Topseller '{name}' nicht erreichbar ({status_label(r, err)})", url, "",
-                    "Produkt deaktiviert/gelöscht? Sonst 301 auf Nachfolger einrichten.")
+    artikel = testartikel(shop, sess)
+    for t in artikel:
+        name, url = t["name"], t["url"]
+        if t.get("fehler"):
+            sev = "KRITISCH" if t.get("fest") else "HOCH"
+            res.add(sev, "Testartikel", f"{name}: {t['fehler']}", url, t.get("detail", ""),
+                    t.get("todo", "Produkt deaktiviert/gelöscht? Sonst 301 auf Nachfolger einrichten."))
             continue
-        doc = soup(r.text)
+        doc = t["doc"]
         offer = microdata_offer(doc)
         avail = offer.get("availability", "")
         pdp["n"] += 1
@@ -101,38 +101,39 @@ def run(shop: Shop) -> Result:
         pdp["varianten"] += bool(doc.select(var_sel))
         pdp["lieferbar"] += (not avail or "instock" in avail.lower())
         if not has_img:
-            res.add("HOCH", "Topseller", f"Topseller '{name}': keine Produktbilder gefunden", url, "",
+            res.add("HOCH", "Testartikel", f"{name}: keine Produktbilder gefunden", url, "",
                     "Bilder im Backend/Medien prüfen, Theme-Galerie testen.")
         if not offer.get("price"):
-            res.add("HOCH", "Topseller", f"Topseller '{name}': kein Preis in den strukturierten Daten", url, "",
+            res.add("HOCH", "Testartikel", f"{name}: kein Preis in den strukturierten Daten", url, "",
                     "Theme/Plugin prüfen – ohne Preis-Markup leidet Google-Sichtbarkeit (Händler-Box).")
         if avail and "instock" not in avail.lower():
-            res.add("HOCH", "Bestand", f"Topseller '{name}' nicht lieferbar ({avail.rsplit('/', 1)[-1]})", url, "",
-                    "Nachbestellung/Bestand prüfen, ggf. Alternativvariante prominent verlinken.")
+            res.add("MITTEL" if not t.get("fest") else "HOCH", "Bestand",
+                    f"{name} nicht lieferbar ({avail.rsplit('/', 1)[-1]})", url, t.get("detail", ""),
+                    "Bestand prüfen. Sind die ersten Artikel der Kategorie ausverkauft, Sortierung anpassen.")
         form = doc.select_one(sel.get("buy_form", "form#productDetailPageBuyProductForm"))
         if form is None:
-            res.add("HOCH", "Topseller", f"Topseller '{name}': kein Warenkorb-Button", url, "",
+            res.add("HOCH", "Testartikel", f"{name}: kein Warenkorb-Button", url, "",
                     "Produkt kaufbar? Abverkauf/Freigabe im Verkaufskanal prüfen.")
         elif not avail or "instock" in avail.lower():
             buyable.append((name, url, form))
             res.stats["topseller_lieferbar"] += 1
-            res.ok("Sortiment & Bestand", f"Topseller {name}: {offer.get('price', '?')} {offer.get('priceCurrency', '')}, "
+            res.ok("Sortiment & Bestand", f"{name}: {offer.get('price', '?')} {offer.get('priceCurrency', '')}, "
                    f"{avail.rsplit('/', 1)[-1] or 'Verfügbarkeit ?'}")
 
-    n_ts = len(jc.get("topseller", []))
+    n_ts = len(artikel)
+    namen = ", ".join(t["name"] for t in artikel if not t.get("fehler"))
     if n_ts:
-        res.step("05", "Produktseiten erreichbar mit Preis", pdp["ok"] == n_ts and pdp["preis"] == n_ts,
-                 f"{pdp['ok']} von {n_ts} erreichbar, {pdp['preis']} mit Preis")
-        res.step("06", "Produktbilder vorhanden", pdp["bilder"] == pdp["ok"] if pdp["ok"] else False,
+        res.step("05", "Produktseite mit Preis", pdp["ok"] == n_ts and pdp["preis"] == n_ts,
+                 f"{pdp['ok']} von {n_ts} erreichbar, {pdp['preis']} mit Preis" + (f" ({namen})" if namen else ""))
+        res.step("06", "Produktbilder", pdp["bilder"] == pdp["ok"] if pdp["ok"] else False,
                  f"{pdp['bilder']} von {pdp['ok']} Produktseiten mit Bildern")
-        res.step("07", "Größen-/Variantenauswahl vorhanden", (pdp["varianten"] > 0) if pdp["ok"] else None,
+        res.step("07", "Größen und Varianten", (pdp["varianten"] > 0) if pdp["ok"] else None,
                  f"{pdp['varianten']} von {pdp['ok']} Produktseiten mit Auswahl")
-        # Ein Fehler zählt nur einmal: nicht erreichbare Topseller stehen schon in Schritt 05
-        res.step("08", "Topseller lieferbar", pdp["lieferbar"] == pdp["ok"] if pdp["ok"] else None,
+        res.step("08", "Testartikel lieferbar", pdp["lieferbar"] == pdp["ok"] if pdp["ok"] else None,
                  f"{pdp['lieferbar']} von {pdp['ok']} erreichbaren lieferbar"
                  + (f" ({n_ts - pdp['ok']} nicht erreichbar, siehe 05)" if pdp["ok"] < n_ts else ""))
 
-    # Fallback: wenn kein Topseller kaufbar ist, nimm ersten Suchtreffer
+    # Fallback: wenn kein Testartikel kaufbar ist, nimm ersten Suchtreffer
     if not buyable:
         buyable = _find_buyable_from_search(shop, sess, jc, box, sel)
 
@@ -258,3 +259,79 @@ def _cart_flow(shop: Shop, res: Result, item, sel):
             sess.post(shop.url(a), timeout=shop.timeout, allow_redirects=False)
         except Exception:  # noqa: BLE001
             pass
+
+
+def testartikel(shop: Shop, sess) -> list[dict]:
+    """Je Kategorie aus journey.testartikel den ersten lieferbaren Live-Artikel holen
+    (plus optionale feste Artikel aus journey.topseller). Ergebnis wird pro Lauf gecacht,
+    damit SEO- und Preis-Checks dieselben Artikel prüfen.
+    Liefert dicts: name, path, url, doc (BeautifulSoup) oder fehler/detail/todo, fest."""
+    cache = getattr(shop, "_testartikel", None)
+    if cache is not None:
+        return cache
+    jc = shop.cfg.get("journey", {})
+    sel = jc.get("selectors", {})
+    box = sel.get("product_box", ".product-box")
+    buy = sel.get("buy_form", "form#productDetailPageBuyProductForm")
+    max_v = int(jc.get("testartikel_max_versuche", 8))
+    out = []
+    from urllib.parse import urljoin
+    for p in jc.get("topseller") or []:
+        r, _, err = shop.get(sess, p["path"])
+        if err or r.status_code >= 400:
+            out.append({"name": p["name"], "path": p["path"], "url": shop.url(p["path"]),
+                        "fehler": f"nicht erreichbar ({status_label(r, err)})", "fest": True})
+        else:
+            out.append({"name": p["name"], "path": p["path"], "url": r.url,
+                        "doc": soup(r.text), "fest": True})
+    for k in jc.get("testartikel") or []:
+        kat = k["name"]
+        r, _, err = shop.get(sess, k["path"])
+        if err or r.status_code >= 400:
+            out.append({"name": f"Testartikel {kat}", "path": k["path"], "url": shop.url(k["path"]),
+                        "fehler": f"Kategorie nicht erreichbar ({status_label(r, err)})",
+                        "todo": "Kategorie-Pfad in config.yaml prüfen (journey.testartikel)."})
+            continue
+        links, seen = [], set()
+        for b in soup(r.text).select(box):
+            a = b.select_one("a.product-name[href], a.product-image-link[href], a[href]")
+            if a is None:
+                continue
+            u = urljoin(shop.base + "/", a["href"]).split("?")[0].split("#")[0]
+            if u in seen:
+                continue
+            seen.add(u)
+            nm = (b.select_one(".product-name") or a).get_text(" ", strip=True)
+            links.append((u, nm))
+        if not links:
+            out.append({"name": f"Testartikel {kat}", "path": k["path"], "url": shop.url(k["path"]),
+                        "fehler": "keine Produkte in der Kategorie gefunden",
+                        "todo": "Kategorie im Browser prüfen; Produktzuordnung und Sichtbarkeit im Verkaufskanal."})
+            continue
+        erster, tote, gewaehlt = None, [], None
+        for u, nm in links[:max_v]:
+            r2, _, err2 = shop.get(sess, u)
+            if err2 or r2.status_code >= 400:
+                tote.append(u)   # wird von der Kategorie-/PDP-Prüfung als Befund gemeldet
+                continue
+            d2 = soup(r2.text)
+            avail = microdata_offer(d2).get("availability", "")
+            eintrag = {"name": f"{kat}: {nm[:60]}", "path": u.replace(shop.base, ""),
+                       "url": r2.url, "doc": d2}
+            if erster is None:
+                erster = eintrag
+            if (not avail or "instock" in avail.lower()) and d2.select_one(buy) is not None:
+                gewaehlt = eintrag
+                break
+        if gewaehlt is None and erster is not None:
+            erster["detail"] = f"keiner der ersten {min(max_v, len(links))} Artikel in „{kat}“ lieferbar"
+            gewaehlt = erster
+        if gewaehlt is None:
+            out.append({"name": f"Testartikel {kat}", "path": k["path"], "url": shop.url(k["path"]),
+                        "fehler": f"die ersten {len(tote)} Produktlinks der Kategorie sind nicht erreichbar",
+                        "detail": " · ".join(t.replace(shop.base, "") for t in tote)[:1000],
+                        "todo": "Produkte deaktiviert, Links in der Kategorie aber noch da? Cache/Index prüfen."})
+            continue
+        out.append(gewaehlt)
+    shop._testartikel = out
+    return out

@@ -85,22 +85,22 @@ def run(shop: Shop) -> Result:
                     res.add("HOCH", "Preise", f"Rabatt-Badge falsch bei „{b['name']}“", shop.url(path),
                             f"Badge {b['badge']:.0f} %, rechnerisch {soll} % ({b['preis']} statt {b['liste']})",
                             "Rabatt-Anzeige bzw. Preise im Backend prüfen.")
-    # --- Topseller-PDPs: sichtbarer Preis = strukturierte Daten -----------------
-    for t in (shop.cfg.get("journey") or {}).get("topseller", []):
-        r, _, err = shop.get(sess, t["path"])
-        if r is None or r.status_code >= 400:
+    # --- Testartikel-PDPs: sichtbarer Preis = strukturierte Daten -------------
+    from .journey import testartikel
+    for t in testartikel(shop, sess):
+        if t.get("fehler"):
             continue
-        doc = soup(r.text)
+        doc = t["doc"]
         md = doc.find(attrs={"itemprop": "price"})
         shown = doc.select_one(".product-detail-price")
         if md and shown:
             p_md, p_sh = _preis(md.get("content") or md.get_text()), _preis(shown.get_text())
             if p_md is not None and p_sh is not None and abs(p_md - p_sh) > 0.01:
-                res.add("HOCH", "Preise", f"Preis auf PDP ≠ strukturierte Daten bei „{t['name']}“", shop.url(t["path"]),
+                res.add("HOCH", "Preise", f"Preis auf PDP ≠ strukturierte Daten bei {t['name']}", t["url"],
                         f"sichtbar {p_sh}, strukturierte Daten {p_md}",
                         "Google Shopping/Merchant Center lehnt abweichende Preise ab. Theme/Cache prüfen.")
             if p_sh is not None and p_sh <= 0:
-                res.add("KRITISCH", "Preise", f"Preis 0 auf Topseller „{t['name']}“", shop.url(t["path"]))
+                res.add("KRITISCH", "Preise", f"Preis 0 bei {t['name']}", t["url"])
     res.stats["preise_geprueft"] = geprueft
     # --- Kampagnen-Aktualität ---------------------------------------------------
     heute = date.today()
