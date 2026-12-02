@@ -25,12 +25,13 @@ from urllib.parse import quote
 import requests
 
 TABS = {
-    "Status": ["Kennzahl", "Bezeichnung", "Thema", "Wert", "Einheit", "Basis", "Abweichung %", "Bewertung", "Suite", "Stand"],
+    "Status": ["Kennzahl", "Bezeichnung", "Thema", "Wert", "Einheit", "Basis", "Abweichung %", "Bewertung", "Suite", "Stand",
+               "Vorher", "Vorher Stand"],
     "Tageswerte": ["Datum", "Kennzahl", "Wert", "Läufe"],
     "Verlauf": ["Zeitpunkt", "Suite", "Kennzahl", "Wert"],
     "Läufe": ["Zeitpunkt", "Suite", "Ergebnis", "Kritisch", "Hoch", "Mittel", "Niedrig", "Dauer s", "Report"],
     "Befunde": ["Suite", "Stufe", "Thema", "Prüfung", "Befund", "URL", "Detail", "To-do", "Seit", "Fingerprint"],
-    "Journey": ["Nr", "Schritt", "Ergebnis", "Detail", "Suite", "Stand"],
+    "Journey": ["Nr", "Schritt", "Ergebnis", "Detail", "Suite", "Stand", "Vorher", "Vorher Stand"],
     "Behoben": ["Suite", "Stufe", "Thema", "Befund", "URL", "Seit", "Behoben am", "Fingerprint"],
     "Erreichbarkeit": ["Gruppe", "Name", "URL", "HTTP", "OK", "Detail", "Stand"],
     "Referenz": ["Schlüssel", "Wert", "Hash", "Stand"],
@@ -183,19 +184,30 @@ def publish(store, suite, values, status, res, started, report_url="", now=None)
     tw.sort(key=lambda r: (str(r[0]), str(r[1])))
 
     # Status: Zeilen dieser Kennzahlen ersetzen
+    # „Vorher“ = Wert der vorherigen Messung derselben Kennzahl (für das Delta im Dashboard)
     keys = {s["key"] for s in status}
-    st = [r for r in store.read("Status") if r and str(r[0]) not in keys]
-    st += [[s["key"], s["label"], s["theme"], s["wert"], s["unit"], _num(s["basis"]), s["abw"], s["bewertung"], suite, stamp]
-           for s in status]
+    alt = store.read("Status")
+    prev = {str(r[0]): r for r in alt if r}
+    st = [r for r in alt if r and str(r[0]) not in keys]
+    for s in status:
+        p = prev.get(s["key"])
+        vw, vs = (p[3], p[9]) if p and len(p) >= 10 else ("", "")
+        st.append([s["key"], s["label"], s["theme"], s["wert"], s["unit"], _num(s["basis"]), s["abw"], s["bewertung"], suite, stamp,
+                   vw, vs])
     from .metrics import METRICS
     pos = {k: i for i, k in enumerate(METRICS)}
     st.sort(key=lambda r: (pos.get(str(r[0]), 999), str(r[1])))
 
     # Journey: Schritte dieses Laufs ersetzen
     steps = {s[0]: s for s in res.steps}
-    jr = [r for r in store.read("Journey") if r and str(r[0]).zfill(2) not in steps]
+    jalt = store.read("Journey")
+    jprev = {str(r[0]).zfill(2): r for r in jalt if r}
+    jr = [r for r in jalt if r and str(r[0]).zfill(2) not in steps]
     for nr, name, ok, detail in res.steps:
-        jr.append([nr, name, "OK" if ok is True else "FEHLER" if ok is False else "HINWEIS" if ok == "hinweis" else "nicht prüfbar", detail, suite, stamp])
+        p = jprev.get(str(nr).zfill(2))
+        vw, vs = (p[2], p[5]) if p and len(p) >= 6 else ("", "")
+        jr.append([nr, name, "OK" if ok is True else "FEHLER" if ok is False else "HINWEIS" if ok == "hinweis" else "nicht prüfbar", detail, suite, stamp,
+                   vw, vs])
     jr.sort(key=lambda r: str(r[0]).zfill(2))
 
     # Läufe
