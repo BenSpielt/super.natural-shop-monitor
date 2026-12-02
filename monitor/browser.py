@@ -109,6 +109,21 @@ def run(shop: Shop) -> Result:
             res.step("17" + sfx, f"Keine JavaScript-Fehler ({label})", js_total == 0,
                      f"{js_total} Fehler auf {len(bc.get('pages', []))} Seiten" if js_total else "keine Fehler")
 
+            if shop.cfg.get("debug_nur"):
+                try:
+                    navs = []
+                    page.on("framenavigated", lambda f: navs.append(f.url[:90]) if f == page.main_frame else None)
+                    rsp = page.goto(shop.url(shop.locale + "/"), wait_until="load", timeout=45000)
+                    kette, rq = [], rsp.request if rsp else None
+                    while rq is not None:
+                        kette.append(rq.url[:80]); rq = rq.redirected_from
+                    page.wait_for_timeout(3000)
+                    print("NAV-PROBE", label, "| Status", rsp.status if rsp else "?", "| Kette", " <- ".join(kette), "| Navigationen", navs,
+                          "| Titel", page.title()[:30], "| UA", page.evaluate("navigator.userAgent")[:90],
+                          "| SW", page.evaluate("navigator.serviceWorker ? 'ja' : 'nein'"), "| Server", (rsp.headers.get("server") if rsp else ""),
+                          "| Länge", len(rsp.text()) if rsp else 0)
+                except Exception as e:  # noqa: BLE001
+                    print("NAV-PROBE", label, "Fehler", str(e)[:200])
             _messwerte(shop, res, bc, label, sfx, mess)
             if sfx == "d":
                 _a11y(shop, res, page, bc)
@@ -303,7 +318,7 @@ DIAG_JS = """
     .slice(0, 3).map((e) => kurz(e) + ' „' + (e.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 50) + '“');
   const knoepfe = [...document.querySelectorAll('dialog button, [class*=cookiefirst] button')].slice(0, 6).map((b) => (b.innerText || '').trim().slice(0, 22)).filter(Boolean);
   const text = (document.body.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 90);
-  return 'Titel: ' + document.title.slice(0, 40) + ' · Text: ' + text + (knoepfe.length ? ' · Knöpfe: ' + knoepfe.join(' | ') : '') + ' · vorn: ' + kurz(top) + ' > ' + kurz(mitte) + (dialoge.length ? ' · Overlays: ' + dialoge.join(' | ') : ' · keine Overlays') + ' · Seite: ' + location.pathname.slice(0, 40);
+  return 'Titel: ' + document.title.slice(0, 40) + ' · Text: ' + text + (knoepfe.length ? ' · Knöpfe: ' + knoepfe.join(' | ') : '') + ' · vorn: ' + kurz(top) + ' > ' + kurz(mitte) + (dialoge.length ? ' · Overlays: ' + dialoge.join(' | ') : ' · keine Overlays') + ' · Seite: ' + location.host + location.pathname.slice(0, 40);
 }
 """
 
