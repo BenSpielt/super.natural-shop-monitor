@@ -18,7 +18,7 @@ THEMEN = [T_KAUF, T_ERR, T_SEO, T_SPEED, T_SORT, T_RECHT, T_UX]
 # nr -> (Name, Etappe, Suite, je_geraet, Thema)
 STEPS = {
     "01": ("Startseite lädt", "1 Ankommen", "hourly", False, T_KAUF),
-    "14": ("Cookie-Banner lässt sich schließen", "1 Ankommen", "daily", True, T_KAUF),
+    "14": ("Cookie-Banner lässt sich schließen", "1 Ankommen", "daily", False, T_KAUF),
     "02": ("Navigation zeigt Kategorien", "2 Stöbern", "hourly", False, T_KAUF),
     "18": ("Alle Links im Menü erreichbar", "2 Stöbern", "hourly", False, T_KAUF),
     "22": ("Menü öffnet und führt zur Kategorie", "2 Stöbern", "daily", True, T_KAUF),

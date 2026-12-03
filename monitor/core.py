@@ -84,7 +84,7 @@ class Result:
 
     def step(self, nr: str, name: str, ok, detail: str = ""):
         """Schritt der User Journey festhalten. ok: True/False, None = nicht prüfbar."""
-        self.steps = [s for s in self.steps if s[0] != nr] + [(nr, name, ok, " ".join(str(detail).split())[:420])]
+        self.steps = [s for s in self.steps if s[0] != nr] + [(nr, name, ok, " ".join(str(detail).split())[:300])]
 
     def ok(self, theme: str, label: str | None = None):
         if label is None:

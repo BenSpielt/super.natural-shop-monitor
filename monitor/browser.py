@@ -109,8 +109,6 @@ def run(shop: Shop) -> Result:
                 res.ok("Erreichbarkeit & Technik", f"[{label}] {path}: geladen in {load_s:.1f}s, LCP≈{lcp:.1f}s")
             res.stats[f"js_fehler_{sfx}"] = js_total
             res.stats["js_fehler"] = res.stats.get("js_fehler", 0) + js_total
-            res.step("14" + sfx, f"Cookie-Banner schließen ({label})", True if banner else None,
-                     "Banner per „nur notwendige“ geschlossen" if banner else "kein Banner gefunden")
             res.step("17" + sfx, f"Keine JavaScript-Fehler ({label})", js_total == 0,
                      f"{js_total} Fehler auf {len(bc.get('pages', []))} Seiten" if js_total else "keine Fehler")
 
@@ -265,29 +263,37 @@ def _consent_test(browser, shop, res, bc):
             hinweis = ("Im Testbrowser wurde kein Cookie-Banner mit Ablehnen-Knopf gefunden, deshalb nicht prüfbar"
                        + (" · dort geladen: " + ", ".join(hosts[:4]) if hosts else ""))
             res.check("R05", None, hinweis)
-            res.check("R06", None, "kein Cookie-Banner angezeigt · " + _diagnose(page))
+            res.check("R06", None, "kein Cookie-Banner angezeigt")
+            res.step("14", "Cookie-Banner lässt sich schließen", None, "im Testbrowser kein Cookie-Banner gefunden")
             return
-        if hosts or cookies:
+        def urteil(cid, wann, hosts, cookies):
+            if not hosts and not cookies:
+                res.check(cid, True, f"{wann} keine Tracking-Aufrufe und keine Tracking-Cookies")
+                return
             det = ("Aufrufe an: " + ", ".join(hosts[:6]) if hosts else "") + (" · Cookies: " + ", ".join(cookies[:6]) if cookies else "")
-            res.check("R05", False, det.strip(" ·"))
-            res.add("HOCH", "Recht", "Tracking lädt schon vor der Cookie-Einwilligung", url, det.strip(" ·"),
-                    "Mit Agentur/Datenschutz klären: Tracking-Tags im Consent-Tool bzw. Tag Manager erst nach Zustimmung feuern (TDDDG/DSGVO, Abmahnrisiko).")
-        else:
-            res.check("R05", True, "vor der Einwilligung keine Tracking-Aufrufe und keine Tracking-Cookies")
+            det = det.strip(" ·")
+            nur_google_ohne_cookie = not cookies and all("google" in h or "doubleclick" in h for h in hosts)
+            if nur_google_ohne_cookie:
+                res.check(cid, "hinweis", det + " (ohne Cookies, vermutlich Google Consent Mode)")
+                res.add("MITTEL", "Recht", f"Google-Aufrufe {wann}", url, det,
+                        "Mit Agentur/Datenschutz klären: Der Shop sendet schon ohne Zustimmung cookielose Signale an Google "
+                        "(Consent Mode „erweitert“). Verbreitet, rechtlich aber umstritten. Entscheidung dokumentieren oder auf „einfach“ umstellen.")
+            else:
+                res.check(cid, False, det)
+                res.add("HOCH", "Recht", f"Tracking lädt {wann}", url, det,
+                        "Mit Agentur/Datenschutz klären: Tags im Consent-Tool bzw. Tag Manager erst nach Zustimmung feuern (TDDDG/DSGVO, Abmahnrisiko).")
+
+        urteil("R05", "vor der Cookie-Einwilligung", hosts, cookies)
         treffer.clear()
-        if not _dismiss_consent(page, bc):
-            res.check("R06", None, "Cookie-Banner nicht gefunden")
+        zu = _dismiss_consent(page, bc)
+        res.step("14", "Cookie-Banner lässt sich schließen", bool(zu), "„Ablehnen“ geklickt, Banner geschlossen" if zu else "Ablehnen-Knopf reagiert nicht")
+        if not zu:
+            res.check("R06", None, "Cookie-Banner ließ sich nicht schließen")
         else:
             _gehe(page, url, bc)
             page.wait_for_timeout(4000)
             hosts, cookies = stand()
-            if hosts or cookies:
-                det = ("Aufrufe an: " + ", ".join(hosts[:6]) if hosts else "") + (" · Cookies: " + ", ".join(cookies[:6]) if cookies else "")
-                res.check("R06", False, det.strip(" ·"))
-                res.add("HOCH", "Recht", "Tracking lädt trotz „Ablehnen“ im Cookie-Banner", url, det.strip(" ·"),
-                        "Consent-Tool prüfen: Ablehnen muss alle nicht notwendigen Dienste blockieren.")
-            else:
-                res.check("R06", True, "nach „nur notwendige“ keine Tracking-Aufrufe")
+            urteil("R06", "nach „Ablehnen“ im Cookie-Banner", hosts, cookies)
     finally:
         ctx.close()
 
@@ -381,7 +387,7 @@ def _fail(res, nr, name, label, url, err, titel, todo, sev="HOCH", page=None):
         return
     kurz = str(err).split("Call log")[0].strip()[:110]
     diag = _diagnose(page) if page is not None else ""
-    res.step(nr, f"{name} ({label})", False, (kurz + " · " + diag)[:420])
+    res.step(nr, f"{name} ({label})", False, kurz.replace("Locator.", "").replace("Page.", "").replace("Timeout", "Zeitüberschreitung")[:140])
     res.add(sev, "Kaufprozess", f"[{label}] {titel}", url, (kurz + " · " + diag)[:400], todo)
 
 
@@ -524,7 +530,7 @@ def _buy_test(shop, res, page, bc, label, sfx):
                 "Sofort selbst testen (Desktop + Handy). Häufig: JS-Fehler nach Plugin-/Theme-Update.")
         res.stats[f"atc_{label.lower()}"] = 0
         res.step("15" + sfx, f"Klick auf „In den Warenkorb“ ({label})", False,
-                 (str(e).split("Call log")[0].strip()[:90] + " · " + _diagnose(page))[:200])
+                 "Warenkorb öffnet sich nach dem Klick nicht")
         try:
             page.screenshot(path=f"reports/buytest_fail_{label}.png", full_page=False)
         except Exception:  # noqa: BLE001
@@ -554,8 +560,9 @@ def _buy_test(shop, res, page, bc, label, sfx):
         res.step("24" + sfx, f"Artikel aus dem Warenkorb entfernen ({label})", True, f"{vorher} Position(en) entfernt, Warenkorb leer")
     except Exception as e:  # noqa: BLE001
         _fail(res, "24" + sfx, "Artikel aus dem Warenkorb entfernen", label, cart, e,
-              "Artikel lässt sich im Warenkorb nicht entfernen",
-              "Warenkorb selbst testen (Minus bei Menge 1 bzw. Entfernen). Agentur informieren.", page=page)
+              "Artikel lässt sich im Warenkorb per Klick nicht entfernen",
+              "Bitte selbst gegenprüfen: Im Warenkorb gibt es keinen eigenen Entfernen-Knopf, nur „Minus“ bei Menge 1. "
+              "Am Handy testen, ob das den Artikel wirklich löscht. Falls nicht: Agentur.", "MITTEL", page=page)
         try:   # Testkorb trotzdem leeren
             for u in page.evaluate("() => [...document.querySelectorAll('[data-line-item-remove-url]')].map(e => e.dataset.lineItemRemoveUrl)"):
                 page.request.post(shop.url(u))
