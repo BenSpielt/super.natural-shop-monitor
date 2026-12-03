@@ -28,7 +28,7 @@ lesemodus:
     navigation.max_links: 80
 
 # Fehlersuche (nur manuelle Läufe): z. B. ["browser"] = nur dieses Modul, nichts speichern. Leer lassen im Normalbetrieb.
-debug_nur: []
+debug_nur: [pagespeed]
 start_date: "2026-12-02"
 
 shop:
@@ -213,6 +213,8 @@ pagespeed:
   # Produktseite: nimmt automatisch den aktuellen Testartikel
   lcp_s: 2.5
   inp_ms: 200
+  fcp_s: 1.8                        # Hilfswert: erster Inhalt sichtbar
+  ttfb_s: 0.8                       # Hilfswert: Server-Antwortzeit
   score_min: 50                     # Google-Score unter 50 = rot (Google-Skala: 90+ gut, 50–89 mittel, <50 schlecht)
   cls: 0.1
 

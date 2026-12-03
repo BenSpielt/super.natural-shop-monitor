@@ -60,6 +60,8 @@ METRICS = {
     "cwv_lcp_s":              ("LCP Startseite (PageSpeed)", "s", "Performance", None),
     "cwv_inp_ms":             ("INP Startseite (PageSpeed)", "ms", "Performance", None),
     "cwv_cls":                ("CLS Startseite (PageSpeed)", "", "Performance", None),
+    "cwv_fcp_s":              ("FCP echte Nutzer (PageSpeed)", "s", "Performance", None),
+    "cwv_ttfb_s":             ("Server-Antwort echte Nutzer (PageSpeed)", "s", "Performance", None),
     "psi_start":              ("Google-Score Startseite mobil", "/100", "Performance", None),
     "psi_kategorie":          ("Google-Score Kategorie mobil", "/100", "Performance", None),
     "psi_produkt":            ("Google-Score Produktseite mobil", "/100", "Performance", None),

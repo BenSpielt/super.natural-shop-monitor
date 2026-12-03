@@ -614,12 +614,16 @@ def _pagespeed(shop: Shop, res: Result, bc: dict | None = None):
         lcp = m.get("LARGEST_CONTENTFUL_PAINT_MS", {}).get("percentile")
         inp = m.get("INTERACTION_TO_NEXT_PAINT", {}).get("percentile")
         cls = m.get("CUMULATIVE_LAYOUT_SHIFT_SCORE", {}).get("percentile")
+        fcp = m.get("FIRST_CONTENTFUL_PAINT_MS", {}).get("percentile")
+        ttfb = m.get("EXPERIMENTAL_TIME_TO_FIRST_BYTE", {}).get("percentile")
         lh = data.get("lighthouseResult") or {}
         a = lh.get("audits", {})
         score = ((lh.get("categories") or {}).get("performance") or {}).get("score")
         score = round(score * 100) if score is not None else None
         lab_lcp = (a.get("largest-contentful-paint") or {}).get("numericValue")
         lab_tbt = (a.get("total-blocking-time") or {}).get("numericValue")
+        lab_fcp = (a.get("first-contentful-paint") or {}).get("numericValue")
+        lab_srv = (a.get("server-response-time") or {}).get("numericValue")
         lab_cls = (a.get("cumulative-layout-shift") or {}).get("numericValue")
         if score is not None:
             res.stats[{"G01": "psi_start", "G02": "psi_kategorie", "G03": "psi_produkt"}[cid]] = score
@@ -634,13 +638,15 @@ def _pagespeed(shop: Shop, res: Result, bc: dict | None = None):
                 b.append(f"CLS {c:.2f}")
             return b
 
-        feld_txt, feld_bad = "", []
+        feld_txt, feld_bad, hilfs_txt = "", [], ""
         if lcp is not None or inp is not None:
             c = cls / 100 if cls is not None else None
             feld_bad = _schlecht(lcp, inp, c)
             werte = [f"LCP {lcp / 1000:.1f} s" if lcp is not None else "", f"INP {inp} ms" if inp is not None else "",
                      f"CLS {c:.2f}" if c is not None else ""]
             feld_txt = " · ".join(w for w in werte if w)
+            hilfs_txt = " · ".join(w for w in [f"FCP {fcp / 1000:.1f} s" if fcp is not None else "",
+                                                f"Server {ttfb / 1000:.2f} s" if ttfb is not None else ""] if w)
             if domain_daten or cid == "G01":
                 if not domain_stat.get("fertig"):
                     domain_stat["fertig"] = True
@@ -650,6 +656,20 @@ def _pagespeed(shop: Shop, res: Result, bc: dict | None = None):
                         res.stats["cwv_inp_ms"] = inp
                     if c is not None:
                         res.stats["cwv_cls"] = round(c, 3)
+                    if fcp is not None:
+                        res.stats["cwv_fcp_s"] = round(fcp / 1000, 2)
+                    if ttfb is not None:
+                        res.stats["cwv_ttfb_s"] = round(ttfb / 1000, 2)
+                    # Hilfswerte (kein Ranking-Faktor): erklären, ob Langsamkeit vom Server oder vom Frontend kommt
+                    hilfe = []
+                    if fcp is not None and fcp / 1000 > pc.get("fcp_s", 1.8):
+                        hilfe.append(f"FCP {fcp / 1000:.1f} s (Ziel < {pc.get('fcp_s', 1.8)} s)")
+                    if ttfb is not None and ttfb / 1000 > pc.get("ttfb_s", 0.8):
+                        hilfe.append(f"Server {ttfb / 1000:.2f} s (Ziel < {pc.get('ttfb_s', 0.8)} s): Hosting/Caching prüfen")
+                    if hilfs_txt:
+                        res.check("G09", "hinweis" if hilfe else True,
+                                  (" · ".join(hilfe) if hilfe else hilfs_txt) + f" (Google-Felddaten, 28 Tage, "
+                                  f"{'ganze Domain' if domain_daten else 'Startseite'})")
                     res.check("G08", not feld_bad, f"{feld_txt} (Google-Felddaten, letzte 28 Tage, "
                               f"{'ganze Domain' if domain_daten else 'Startseite'})")
                     if domain_daten and feld_bad:
@@ -658,11 +678,16 @@ def _pagespeed(shop: Shop, res: Result, bc: dict | None = None):
                                 "Zählt für das Google-Ranking. Mit Agentur angehen: Skripte/Plugins und Bilder reduzieren.")
         lab_txt = " · ".join(w for w in [f"Score {score}/100" if score is not None else "",
                                           f"LCP {lab_lcp / 1000:.1f} s" if lab_lcp is not None else "",
+                                          f"FCP {lab_fcp / 1000:.1f} s" if lab_fcp is not None else "",
                                           f"Blockierzeit {round(lab_tbt)} ms" if lab_tbt is not None else "",
+                                          f"Server {lab_srv / 1000:.2f} s" if lab_srv is not None else "",
                                           f"CLS {lab_cls:.2f}" if lab_cls is not None else ""] if w)
         teile = [f"Google-Test: {lab_txt}"] if lab_txt else []
-        if feld_txt:
-            teile.append(f"Echte Nutzer ({'ganze Domain' if domain_daten else 'diese Seite'}, 28 Tage): {feld_txt}")
+        if feld_txt and domain_daten:
+            teile.append("Echte Nutzer: zu wenig eigene Besucher, Werte des ganzen Shops siehe G08/G09")
+        elif feld_txt:
+            teile.append(f"Echte Nutzer ({'ganze Domain' if domain_daten else 'diese Seite'}, 28 Tage): {feld_txt}"
+                         + (f" · {hilfs_txt}" if hilfs_txt else ""))
         detail = " | ".join(teile)
         # Bewertung der Seite: eigene Nutzerdaten, wenn Google welche hat, sonst der Google-Score
         if feld_txt and not domain_daten:
