@@ -585,6 +585,7 @@ def _pagespeed(shop: Shop, res: Result, bc: dict | None = None):
     kat = (pc.get("urls") or [shop.locale + "/", ""])[1] if len(pc.get("urls") or []) > 1 else ""
     pdp = (bc or {}).get("buy_test_pdp") or ""
     seiten = [("G01", "Startseite", shop.locale + "/"), ("G02", "Kategorie", kat), ("G03", "Produktseite", pdp)]
+    domain_stat: dict = {}
     for cid, typ, path in seiten:
         if not path:
             res.check(cid, None, "keine Seite konfiguriert")
@@ -603,40 +604,80 @@ def _pagespeed(shop: Shop, res: Result, bc: dict | None = None):
             res.check(cid, None, ("Google hat die Abfrage abgelehnt (ohne Schlüssel gedrosselt): Secret PSI_API_KEY anlegen"
                                   if not key else "Google-Fehler: " + str(data["error"].get("message", ""))[:120]))
             continue
-        m = (data.get("loadingExperience") or {}).get("metrics") or {}
-        src = "echte Nutzer, 28 Tage"
+        le = data.get("loadingExperience") or {}
+        domain_daten = bool(le.get("origin_fallback"))  # Seite hat zu wenig Besucher -> Google liefert Werte der ganzen Domain
+        if not domain_daten and not le.get("metrics"):
+            le = {}
+        if domain_daten:  # ganze Domain: einmal bewerten (als eigener Befund), nicht der einzelnen Seite anlasten
+            le = data.get("originLoadingExperience") or le
+        m = le.get("metrics") or {}
         lcp = m.get("LARGEST_CONTENTFUL_PAINT_MS", {}).get("percentile")
         inp = m.get("INTERACTION_TO_NEXT_PAINT", {}).get("percentile")
         cls = m.get("CUMULATIVE_LAYOUT_SHIFT_SCORE", {}).get("percentile")
         lh = data.get("lighthouseResult") or {}
+        a = lh.get("audits", {})
         score = ((lh.get("categories") or {}).get("performance") or {}).get("score")
-        if lcp is None:  # keine Felddaten -> Labordaten
-            src = "Labor-Messung"
-            a = lh.get("audits", {})
-            lcp = (a.get("largest-contentful-paint") or {}).get("numericValue")
-            cls_v = (a.get("cumulative-layout-shift") or {}).get("numericValue")
-            cls = cls_v * 100 if cls_v is not None else None
-        if cid == "G01":
-            if lcp is not None:
-                res.stats["cwv_lcp_s"] = round(lcp / 1000, 2)
-            if inp is not None:
-                res.stats["cwv_inp_ms"] = inp
-            if cls is not None:
-                res.stats["cwv_cls"] = round(cls / 100, 3)
+        score = round(score * 100) if score is not None else None
+        lab_lcp = (a.get("largest-contentful-paint") or {}).get("numericValue")
+        lab_tbt = (a.get("total-blocking-time") or {}).get("numericValue")
+        lab_cls = (a.get("cumulative-layout-shift") or {}).get("numericValue")
         if score is not None:
-            res.stats[{"G01": "psi_start", "G02": "psi_kategorie", "G03": "psi_produkt"}[cid]] = round(score * 100)
-        werte = [f"LCP {lcp / 1000:.1f} s" if lcp is not None else "", f"INP {inp} ms" if inp is not None else "",
-                 f"CLS {cls / 100:.2f}" if cls is not None else "", f"Score {round(score * 100)}/100" if score is not None else ""]
-        bad = []
-        if lcp is not None and lcp / 1000 > pc.get("lcp_s", 2.5):
-            bad.append(f"LCP {lcp / 1000:.1f}s")
-        if inp is not None and inp > pc.get("inp_ms", 200):
-            bad.append(f"INP {inp}ms")
-        if cls is not None and cls / 100 > pc.get("cls", 0.1):
-            bad.append(f"CLS {cls / 100:.2f}")
-        res.check(cid, not bad, " · ".join(w for w in werte if w) + f" ({src})")
-        if bad:
-            res.add("MITTEL", "Core Web Vitals", f"{typ} mobil nicht im grünen Bereich: " + ", ".join(bad), url, src,
-                    "Bilder (WebP/AVIF, feste Maße), Skripte/Plugins reduzieren. Mit Agentur priorisieren.")
+            res.stats[{"G01": "psi_start", "G02": "psi_kategorie", "G03": "psi_produkt"}[cid]] = score
+
+        def _schlecht(l, i, c):
+            b = []
+            if l is not None and l / 1000 > pc.get("lcp_s", 2.5):
+                b.append(f"LCP {l / 1000:.1f} s")
+            if i is not None and i > pc.get("inp_ms", 200):
+                b.append(f"INP {i} ms")
+            if c is not None and c > pc.get("cls", 0.1):
+                b.append(f"CLS {c:.2f}")
+            return b
+
+        feld_txt, feld_bad = "", []
+        if lcp is not None or inp is not None:
+            c = cls / 100 if cls is not None else None
+            feld_bad = _schlecht(lcp, inp, c)
+            werte = [f"LCP {lcp / 1000:.1f} s" if lcp is not None else "", f"INP {inp} ms" if inp is not None else "",
+                     f"CLS {c:.2f}" if c is not None else ""]
+            feld_txt = " · ".join(w for w in werte if w)
+            if domain_daten or cid == "G01":
+                if not domain_stat.get("fertig"):
+                    domain_stat["fertig"] = True
+                    if lcp is not None:
+                        res.stats["cwv_lcp_s"] = round(lcp / 1000, 2)
+                    if inp is not None:
+                        res.stats["cwv_inp_ms"] = inp
+                    if c is not None:
+                        res.stats["cwv_cls"] = round(c, 3)
+                    res.check("G08", not feld_bad, f"{feld_txt} (Google-Felddaten, letzte 28 Tage, "
+                              f"{'ganze Domain' if domain_daten else 'Startseite'})")
+                    if domain_daten and feld_bad:
+                        res.add("MITTEL", "Core Web Vitals", "Echte Nutzer (ganze Domain, mobil) nicht im grünen Bereich: "
+                                + ", ".join(feld_bad), shop.base, "Google-Felddaten, letzte 28 Tage",
+                                "Zählt für das Google-Ranking. Mit Agentur angehen: Skripte/Plugins und Bilder reduzieren.")
+        lab_txt = " · ".join(w for w in [f"Score {score}/100" if score is not None else "",
+                                          f"LCP {lab_lcp / 1000:.1f} s" if lab_lcp is not None else "",
+                                          f"Blockierzeit {round(lab_tbt)} ms" if lab_tbt is not None else "",
+                                          f"CLS {lab_cls:.2f}" if lab_cls is not None else ""] if w)
+        teile = [f"Google-Test: {lab_txt}"] if lab_txt else []
+        if feld_txt:
+            teile.append(f"Echte Nutzer ({'ganze Domain' if domain_daten else 'diese Seite'}, 28 Tage): {feld_txt}")
+        detail = " | ".join(teile)
+        # Bewertung der Seite: eigene Nutzerdaten, wenn Google welche hat, sonst der Google-Score
+        if feld_txt and not domain_daten:
+            ok = not feld_bad
+            grund = ", ".join(feld_bad)
+        elif score is not None:
+            ok = score >= pc.get("score_min", 50)
+            grund = f"Google-Score {score}/100"
         else:
-            res.ok("Performance", f"Core Web Vitals ok: {path} ({src})")
+            res.check(cid, None, detail or "keine Werte von Google")
+            continue
+        res.check(cid, ok, detail)
+        if not ok:
+            # Eigene Nutzerdaten zählen fürs Ranking (MITTEL); der Google-Score ist eine Labor-Messung mit gedrosseltem Handy (NIEDRIG)
+            res.add("MITTEL" if feld_txt and not domain_daten else "NIEDRIG", "Core Web Vitals", f"{typ} mobil langsam: {grund}",
+                    url, detail[:300], "Bilder (WebP/AVIF, feste Maße), Skripte/Plugins reduzieren. Mit Agentur priorisieren.")
+        else:
+            res.ok("Performance", f"Ladezeit ok: {path} ({grund or 'Werte im grünen Bereich'})")

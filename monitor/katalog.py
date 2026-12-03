@@ -65,9 +65,10 @@ CHECKS = {
     "S09": (T_SEO, "Onpage", "Produktdaten für Google vollständig", "hourly"),
     "S10": (T_SEO, "Onpage", "Bilder mit Alt-Text", "hourly"),
     "S11": (T_SEO, "Onpage", "Vorschaubild und Titel für Social Media", "hourly"),
-    "G01": (T_SPEED, "Google-Messung mobil", "Startseite: Core Web Vitals", "daily"),
-    "G02": (T_SPEED, "Google-Messung mobil", "Kategorie: Core Web Vitals", "daily"),
-    "G03": (T_SPEED, "Google-Messung mobil", "Produktseite: Core Web Vitals", "daily"),
+    "G01": (T_SPEED, "Google-Messung mobil", "Startseite: Google-Score & Ladezeit", "daily"),
+    "G02": (T_SPEED, "Google-Messung mobil", "Kategorie: Google-Score & Ladezeit", "daily"),
+    "G03": (T_SPEED, "Google-Messung mobil", "Produktseite: Google-Score & Ladezeit", "daily"),
+    "G08": (T_SPEED, "Google-Messung mobil", "Echte Nutzer, ganzer Shop: Core Web Vitals (Ranking-Faktor)", "daily"),
     "G04": (T_SPEED, "Eigene Messung im Browser", "Ladezeit Desktop (größtes Element sichtbar)", "daily"),
     "G05": (T_SPEED, "Eigene Messung im Browser", "Ladezeit Mobil (größtes Element sichtbar)", "daily"),
     "G06": (T_SPEED, "Eigene Messung im Browser", "Seitengewicht (Datenmenge je Seite)", "daily"),
@@ -129,7 +130,7 @@ STEP_MODUL.update({n: "journey" for n in ("02", "03", "04", "05", "06", "07", "0
 STEP_MODUL.update({n: "navigation" for n in ("18", "19", "20", "21")})
 STEP_MODUL.update({n: "kaufprozess" for n in ("27", "28", "29", "30", "31", "32", "36", "37", "38", "39")})
 CHECK_MODUL = {"S06": "seo", "S07": "seo", "S08": "seo", "S09": "seo", "S10": "seo", "S11": "seo",
-               "G01": "pagespeed", "G02": "pagespeed", "G03": "pagespeed"}
+               "G01": "pagespeed", "G02": "pagespeed", "G03": "pagespeed", "G08": "pagespeed"}
 # Schritte, die im Lesemodus bewusst nicht laufen, weil sie im Shop etwas anlegen (Warenkorb, Gutschein)
 LESEN_NICHT = {"J10", "J11", "J24", "J33", "J34", "J35", "R02"}
 
