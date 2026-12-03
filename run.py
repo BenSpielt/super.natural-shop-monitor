@@ -14,7 +14,7 @@ from datetime import date
 
 import yaml
 
-from monitor import alerts, browser, categories, crawl, inhalt, journey, katalog, kaufprozess, linkcheck, metrics, navigation, report, screenshots, seo, smoke, technik
+from monitor import alerts, browser, categories, crawl, inhalt, journey, katalog, kaufprozess, linkcheck, metrics, navigation, pagespeed, report, screenshots, seo, smoke, technik
 from monitor import store as store_mod
 from monitor.core import Result, Shop
 
@@ -32,7 +32,18 @@ SUITES = {
     "technik": [technik],
     "hourly": [smoke, journey, kaufprozess, navigation, linkcheck, seo, inhalt, categories],
     "daily": [crawl, browser, technik],
+    "pagespeed": [pagespeed],
 }
+MODULE = {m.__name__.split(".")[-1]: m for ms in SUITES.values() for m in ms}
+
+
+def _setze(cfg: dict, pfad: str, wert):
+    """lesemodus.grenzen: 'crawl.max_urls' -> cfg['crawl']['max_urls'] = wert"""
+    teile = pfad.split(".")
+    d = cfg
+    for t in teile[:-1]:
+        d = d.setdefault(t, {})
+    d[teile[-1]] = wert
 
 
 def main():
@@ -53,6 +64,10 @@ def main():
         return
     if a.base_url:
         cfg["shop"]["base_url"] = a.base_url
+    lm = cfg.get("lesemodus") or {}
+    if lm.get("aktiv"):
+        for pfad, wert in (lm.get("grenzen") or {}).items():
+            _setze(cfg, pfad, wert)
     shop = Shop(cfg)
     started = time.time()
 
@@ -67,6 +82,10 @@ def main():
         total.step("01", "Startseite lädt", False, err or f"HTTP {r.status_code}")
     else:
         modules = SUITES[a.suite]
+        if shop.lesemodus and a.suite in ("hourly", "daily"):
+            namen = lm.get("stuendlich" if a.suite == "hourly" else "taeglich") or []
+            modules = [MODULE[n] for n in namen if n in MODULE]
+            print(f"📖 Lesemodus: {', '.join(namen)} · mind. {shop.abstand:g} s zwischen zwei Abrufen")
     # Fehlersuche: nur einzelne Module laufen lassen, nichts speichern, Schritte ins Log (nur bei manuellem Start)
     debug = cfg.get("debug_nur") if os.environ.get("GITHUB_EVENT_NAME") != "schedule" else None
     if debug and modules:
@@ -75,7 +94,10 @@ def main():
     for mod in modules:
         name = mod.__name__.split(".")[-1]
         try:
-            total.merge(mod.run(shop))
+            teil = mod.run(shop)
+            for f in teil.findings:
+                f.modul = f.modul or name
+            total.merge(teil)
             gelaufen.add(name)
         except Exception as e:  # noqa: BLE001 – ein kaputter Check darf den Rest nicht stoppen
             total.add("HOCH", "Monitor", f"Prüfmodul '{name}' ist abgestürzt", "", f"{type(e).__name__}: {e}"[:300],
@@ -115,7 +137,17 @@ def main():
     status, alarms = metrics.evaluate(cfg, values, hist, date.today())
     for alarm in alarms:
         total.add(*alarm)
+    for f in total.findings:
+        f.modul = f.modul or ("smoke" if not modules else "metrics")
+    if shop.gesperrt:
+        # Bot-Schutz hat geantwortet: Lauf abgebrochen, nichts speichern (sonst stünden lauter falsche Fehler im Dashboard)
+        print(f"🛑 Bot-Schutz hat geantwortet ({shop.gesperrt}) nach {shop.zaehler['requests']} Abrufen. "
+              "Lauf gestoppt, Ergebnisse verworfen, Dashboard bleibt beim letzten Stand.")
+        return
     total.stats["pruefungen"] = katalog.build(total, gelaufen)
+    total.stats["gelaufen"] = sorted(gelaufen)
+    total.stats["lesemodus"] = lm if shop.lesemodus else {}
+    print(f"Abrufe beim Shop: {shop.zaehler['requests']}")
     if debug:
         for st_ in sorted(total.steps):
             print("SCHRITT", st_[0], "OK" if st_[2] is True else "FEHLER" if st_[2] is False else st_[2], "|", st_[3])
@@ -161,7 +193,7 @@ def main():
         except Exception as e:  # noqa: BLE001
             print(f"⚠️  Ergebnisse konnten nicht gespeichert werden: {e}")
         # Täglich: Screenshots der Fundstellen kaputter Links (für das Dashboard)
-        if a.suite == "daily":
+        if a.suite == "daily" and not shop.lesemodus:   # Lesemodus: kein Testbrowser, vorhandene Screenshots bleiben stehen
             try:
                 screenshots.capture(shop, store)
             except Exception as e:  # noqa: BLE001

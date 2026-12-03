@@ -30,7 +30,7 @@ TABS = {
     "Tageswerte": ["Datum", "Kennzahl", "Wert", "Läufe"],
     "Verlauf": ["Zeitpunkt", "Suite", "Kennzahl", "Wert"],
     "Läufe": ["Zeitpunkt", "Suite", "Ergebnis", "Kritisch", "Hoch", "Mittel", "Niedrig", "Dauer s", "Report"],
-    "Befunde": ["Suite", "Stufe", "Thema", "Prüfung", "Befund", "URL", "Detail", "To-do", "Seit", "Fingerprint"],
+    "Befunde": ["Suite", "Stufe", "Thema", "Prüfung", "Befund", "URL", "Detail", "To-do", "Seit", "Fingerprint", "Modul"],
     "Journey": ["Nr", "Schritt", "Ergebnis", "Detail", "Suite", "Stand", "Vorher", "Vorher Stand"],
     "Behoben": ["Suite", "Stufe", "Thema", "Befund", "URL", "Seit", "Behoben am", "Fingerprint"],
     "Erreichbarkeit": ["Gruppe", "Name", "URL", "HTTP", "OK", "Detail", "Stand"],
@@ -202,8 +202,12 @@ def publish(store, suite, values, status, res, started, report_url="", now=None)
     # Journey: Schritte dieses Laufs ersetzen
     steps = {s[0]: s for s in res.steps}
     from . import katalog
-    kat = katalog.alle()
+    lm = res.stats.get("lesemodus") or {}
+    kat = katalog.alle(lm)
+    aus = katalog.abgeschaltet(lm)
     jalt = [r for r in store.read("Journey") if r and ("J" + str(r[0]).zfill(2)) in kat]   # veraltete Schritt-Nummern fallen raus
+    # im Lesemodus abgeschaltete Schritte nicht mit altem Ergebnis stehen lassen
+    jalt = [r[:2] + ["nicht prüfbar", aus["J" + str(r[0]).zfill(2)]] + r[4:] if ("J" + str(r[0]).zfill(2)) in aus else r for r in jalt]
     jprev = {str(r[0]).zfill(2): r for r in jalt if r}
     jr = [r for r in jalt if r and str(r[0]).zfill(2) not in steps]
     for nr, name, ok, detail in res.steps:
@@ -221,21 +225,30 @@ def publish(store, suite, values, status, res, started, report_url="", now=None)
     laeufe.append([stamp, suite, ergebnis, cnt["KRITISCH"], cnt["HOCH"], cnt["MITTEL"], cnt["NIEDRIG"],
                    round(time.time() - started), report_url])
 
-    # Befunde: Suite ersetzen, "seit" beibehalten
+    # Befunde: Befunde der Module ersetzen, die in diesem Lauf gelaufen sind; "seit" beibehalten.
+    # Module, die nicht gelaufen sind (anderer Lauf, Lesemodus), behalten ihre Befunde.
     old = store.read("Befunde")
-    seit = {str(r[9]): str(r[8]) for r in old if len(r) >= 10 and str(r[0]) == suite}
-    # Befunde dieser Suite, die im aktuellen Lauf nicht mehr auftauchen -> "Behoben"
+    gelaufen = set(res.stats.get("gelaufen") or [])
+    seit = {str(r[9]): str(r[8]) for r in old if len(r) >= 10}
+
+    def ersetzt(r):
+        modul = str(r[10]) if len(r) >= 11 else ""
+        if modul:
+            return modul in gelaufen
+        return str(r[0]) == suite      # alte Zeilen ohne Modul: wie früher nach Lauf-Art
+
     now_fps = {f.fingerprint for f in res.findings if f.severity != "INFO"}
     behoben = recent(store.read("Behoben"), KEEP_DAYS["Behoben"], col=6)
     for r in old:
-        if len(r) >= 10 and str(r[0]) == suite and str(r[9]) not in now_fps:
+        # nur Befunde, deren Modul wirklich erneut geprüft hat, gelten als behoben (alte Zeilen ohne Modul: nie)
+        if len(r) >= 11 and str(r[10]) in gelaufen and str(r[9]) not in now_fps:
             behoben.append([r[0], r[1], r[2], r[4], r[5], r[8], stamp, r[9]])
-    bef = [r for r in old if r and str(r[0]) != suite]
+    bef = [r for r in old if r and not ersetzt(r)]
     for f in res.sorted_findings():
         if f.severity == "INFO":
             continue
         bef.append([suite, f.severity, f.theme, f.check, f.title, f.url, f.detail[:2000], f.todo[:300],
-                    seit.get(f.fingerprint, stamp), f.fingerprint])
+                    seit.get(f.fingerprint, stamp), f.fingerprint, f.modul])
     rank = {"KRITISCH": 0, "HOCH": 1, "MITTEL": 2, "NIEDRIG": 3}
     bef.sort(key=lambda r: (rank.get(str(r[1]), 9), str(r[2]), str(r[4])))
 
@@ -258,6 +271,9 @@ def publish(store, suite, values, status, res, started, report_url="", now=None)
         p = palt.get(cid)
         vw, vs = (p[4], p[7]) if p and len(p) >= 8 and str(p[4]) != "nicht geprüft" else ("", "")
         palt[cid] = [cid, *kat[cid][:3], row["ergebnis"], row["detail"], kat[cid][3], stamp, vw, vs]
+    for cid, grund in aus.items():
+        if cid in kat:
+            palt[cid] = [cid, *kat[cid][:3], "nicht geprüft", grund, kat[cid][3], "", "", ""]
     for cid, meta in kat.items():
         if cid not in palt:
             palt[cid] = [cid, *meta[:3], "nicht geprüft", "läuft " + meta[3] + ", noch kein Ergebnis", meta[3], "", "", ""]

@@ -5,6 +5,28 @@
 
 # Startdatum: Geplante Läufe (stündlich/täglich) passieren vorher nichts.
 # Manuelle Testläufe über "Run workflow" funktionieren immer.
+# --- Lesemodus (bis Januar) ----------------------------------------------
+# Nur lesen, nichts im Shop anlegen und den Bot-Schutz nicht auslösen:
+# - kein Testbrowser (keine Klicktests, keine Screenshots), keine Test-Warenkörbe, kein Gutschein-Test
+# - alle Abrufe beim Shop nacheinander mit Mindestabstand, also wie ein langsamer Besucher
+# - antwortet der Bot-Schutz trotzdem (403/429), stoppt der Lauf sofort und speichert nichts
+# Ab Januar (mit Freigabe durch das Hosting) auf aktiv: false stellen, dann läuft alles wie vorher.
+lesemodus:
+  aktiv: true
+  min_abstand_s: 1.5
+  stopp_bei_sperre: true
+  stuendlich: [smoke, journey, seo, inhalt]
+  taeglich: [technik, navigation, kaufprozess, linkcheck, categories, crawl, pagespeed]
+  grenzen:                          # kleinere Mengen, solange der Lesemodus aktiv ist
+    crawl.max_urls: 400             # Sitemap-Stichprobe je Nacht, rotiert: nach ca. 15 Nächten ist alles einmal geprüft
+    crawl.rotieren: true
+    crawl.max_extra_links: 150
+    crawl.workers: 1
+    kategorien.produktseiten.max: 300
+    kategorien.produktseiten.workers: 1
+    kategorien.alle_x_stunden: 1    # läuft im Lesemodus ohnehin nur im nächtlichen Lauf
+    navigation.max_links: 80
+
 # Fehlersuche (nur manuelle Läufe): z. B. ["browser"] = nur dieses Modul, nichts speichern. Leer lassen im Normalbetrieb.
 debug_nur: []
 start_date: "2026-12-02"

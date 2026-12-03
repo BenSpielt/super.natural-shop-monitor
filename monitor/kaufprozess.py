@@ -270,6 +270,8 @@ def _kaufweg(shop: Shop, land: dict, kat: str | None, box: str, sel: dict):
             return False, f"Produktseite ohne Preis ({u.replace(shop.base, '')})"
         if offer.get("priceCurrency") and offer["priceCurrency"] != land["waehrung"]:
             return False, f"falsche Währung {offer['priceCurrency']} statt {land['waehrung']} ({u.replace(shop.base, '')})"
+        if shop.lesemodus:
+            return True, f"Produkt mit Preis {offer.get('price')} {offer.get('priceCurrency', '')} und Kaufen-Button (Warenkorb im Lesemodus nicht getestet)"
         data = [(i["name"], i.get("value", "")) for i in form.select("input[name]")
                 if not (i.get("type") in ("radio", "checkbox") and not i.has_attr("checked"))]
         sess.post(shop.url(form.get("action") or f"{loc}/checkout/line-item/add"), data=data, timeout=shop.timeout,

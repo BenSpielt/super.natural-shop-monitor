@@ -68,7 +68,16 @@ def run(shop: Shop) -> Result:
         res.add("HOCH", "Crawl", "Sitemap enthält keine URLs – Crawl nicht möglich", shop.url(cc.get("sitemap_url", "")),
                 "", "Sitemap in Shopware neu generieren.")
         return res
-    urls = urls[: cc.get("max_urls", 6000)]
+    gesamt_sitemap = len(urls)
+    n = int(cc.get("max_urls", 6000))
+    if cc.get("rotieren") and gesamt_sitemap > n:
+        # jeden Tag ein anderer Ausschnitt: nach gesamt/n Tagen ist die ganze Sitemap einmal geprüft
+        import datetime as _dt
+        start = (_dt.date.today().toordinal() * n) % gesamt_sitemap
+        urls = (urls[start:] + urls[:start])[:n]
+        res.stats["crawl_stichprobe"] = f"{n} von {gesamt_sitemap} (ab Nr. {start + 1})"
+    else:
+        urls = urls[:n]
     sitemap_set = set(urls)
     parse_links = cc.get("check_internal_links", True)
 

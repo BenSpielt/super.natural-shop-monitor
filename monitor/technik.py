@@ -73,9 +73,8 @@ def run(shop: Shop) -> Result:
     # --- Sprach-/Geo-Weiterleitungen ----------------------------------------------
     for sf in stores:
         for lang in tc.get("fremdsprachen", ["en-US,en;q=0.9", "de-CH,de;q=0.9", "fr-FR,fr;q=0.9"]):
-            try:
-                rr = sess.get(shop.url(sf + "/"), headers={"Accept-Language": lang}, timeout=shop.timeout)
-            except requests.RequestException:
+            rr, _, _err = shop.get(sess, sf + "/", headers={"Accept-Language": lang})
+            if rr is None:
                 continue
             ziel = urlparse(rr.url).path
             if not ziel.startswith(sf):

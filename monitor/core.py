@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
 from dataclasses import dataclass, field, asdict
 from urllib.parse import urljoin, urlparse
@@ -49,6 +50,7 @@ class Finding:
     detail: str = ""
     todo: str = ""
     theme: str = ""
+    modul: str = ""
 
     @property
     def fingerprint(self) -> str:
@@ -134,6 +136,13 @@ class Shop:
         self.ua = s["user_agent"]
         self.th = cfg.get("thresholds", {})
         self.zaehler = {"requests": 0, "fehler": 0, "blockiert": 0}   # für die Fehlerquote je Lauf
+        lm = cfg.get("lesemodus") or {}
+        self.lesemodus = bool(lm.get("aktiv"))
+        self.abstand = float(lm.get("min_abstand_s", 0)) if self.lesemodus else 0.0
+        self.stopp_bei_sperre = self.lesemodus and lm.get("stopp_bei_sperre", True)
+        self.gesperrt = ""          # gesetzt, sobald der Bot-Schutz antwortet: danach keine Abrufe mehr
+        self._takt = threading.Lock()
+        self._naechster = 0.0
 
     def url(self, path: str) -> str:
         if path.startswith("http"):
@@ -158,6 +167,16 @@ class Shop:
     def get(self, sess, path, **kw):
         """GET mit Zeitmessung. Gibt (response|None, sekunden, fehlertext|None)."""
         kw.setdefault("timeout", self.timeout)
+        intern = self.is_internal(self.url(path))
+        if intern and self.gesperrt:
+            return None, 0.0, "übersprungen (Lauf wegen Bot-Schutz gestoppt)"
+        if intern and self.abstand:
+            # Abrufe beim Shop gleichmäßig verteilen, auch wenn mehrere Threads gleichzeitig wollen
+            with self._takt:
+                warte = self._naechster - time.time()
+                if warte > 0:
+                    time.sleep(warte)
+                self._naechster = time.time() + self.abstand
         t0 = time.time()
         self.zaehler["requests"] += 1
         try:
@@ -166,6 +185,8 @@ class Shop:
                 self.zaehler["fehler"] += 1
             elif r.status_code in (403, 429):
                 self.zaehler["blockiert"] += 1
+                if intern and self.stopp_bei_sperre and not self.gesperrt:
+                    self.gesperrt = f"HTTP {r.status_code} bei {urlparse(r.url).path[:60]}"
             return r, time.time() - t0, None
         except requests.Timeout:
             self.zaehler["fehler"] += 1

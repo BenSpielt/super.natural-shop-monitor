@@ -143,6 +143,9 @@ def run(shop: Shop) -> Result:
                 shop.url(loc + "/"), "", "Shop manuell testen. Möglicherweise sind alle Produkte nicht kaufbar.")
         res.step("09", "In den Warenkorb legen", False, "kein kaufbares Produkt gefunden")
         return res
+    if shop.lesemodus:
+        res.step("09", "In den Warenkorb legen", None, f"Lesemodus: Kaufen-Button bei „{buyable[0][0]}“ vorhanden, nicht geklickt")
+        return res
     _cart_flow(shop, res, buyable[0], sel)
     return res
 

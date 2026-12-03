@@ -123,13 +123,61 @@ BEFUND_REGELN = [
 
 SUITE_TXT = {"hourly": "stündlich", "daily": "täglich", "alle 3 h": "alle 3 Stunden", "ab Januar": "ab Januar"}
 
+# Welches Modul liefert welche Prüfung (für den Lesemodus: Häufigkeit bzw. abgeschaltet)
+STEP_MODUL = {"01": "smoke", "13": "smoke", "12": "linkcheck", "26": "crawl", "14": "browser"}
+STEP_MODUL.update({n: "journey" for n in ("02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "24", "33", "34", "35")})
+STEP_MODUL.update({n: "navigation" for n in ("18", "19", "20", "21")})
+STEP_MODUL.update({n: "kaufprozess" for n in ("27", "28", "29", "30", "31", "32", "36", "37", "38", "39")})
+CHECK_MODUL = {"S06": "seo", "S07": "seo", "S08": "seo", "S09": "seo", "S10": "seo", "S11": "seo",
+               "G01": "pagespeed", "G02": "pagespeed", "G03": "pagespeed"}
+# Schritte, die im Lesemodus bewusst nicht laufen, weil sie im Shop etwas anlegen (Warenkorb, Gutschein)
+LESEN_NICHT = {"J10", "J11", "J24", "J33", "J34", "J35"}
+
+
+def _modul(cid: str) -> str:
+    if cid.startswith("J"):
+        nr = cid[1:3]
+        return "browser" if cid[3:] in ("d", "m") else STEP_MODUL.get(nr, "")
+    if cid in CHECK_MODUL:
+        return CHECK_MODUL[cid]
+    for rid, *_r, modul, _rx in BEFUND_REGELN:
+        if rid == cid:
+            return modul
+    return "browser"   # übrige ausdrückliche Prüfungen (G04–G06, U03–U06, R05–R06) kommen aus dem Testbrowser
+
+
+def abgeschaltet(lm: dict | None) -> dict:
+    """Im Lesemodus abgeschaltete Prüfungen: id -> Grund."""
+    if not lm or not lm.get("aktiv"):
+        return {}
+    laeuft = set(lm.get("stuendlich") or []) | set(lm.get("taeglich") or []) | {"metrics"}
+    aus = {}
+    for cid in _roh():
+        if cid in LESEN_NICHT:
+            aus[cid] = "im Lesemodus aus: würde einen Test-Warenkorb im Shop anlegen"
+        elif _modul(cid) not in laeuft:
+            aus[cid] = ("im Lesemodus aus: Klicktest im Browser würde den Bot-Schutz auslösen" if _modul(cid) == "browser"
+                        else "im Lesemodus aus")
+    return aus
+
 
 def _erg(ok):
     return "OK" if ok is True else "FEHLER" if ok is False else "HINWEIS" if ok == "hinweis" else "nicht geprüft"
 
 
-def alle() -> dict:
-    """Vollständiger Katalog: id -> [Thema, Bereich, Prüfung, Häufigkeit] (für das Vorbelegen mit „nicht geprüft“)."""
+def alle(lm: dict | None = None) -> dict:
+    """Vollständiger Katalog: id -> [Thema, Bereich, Prüfung, Häufigkeit]. Im Lesemodus mit tatsächlicher Häufigkeit."""
+    out = _roh()
+    if lm and lm.get("aktiv"):
+        std, tag = set(lm.get("stuendlich") or []) | {"metrics"}, set(lm.get("taeglich") or [])
+        aus = abgeschaltet(lm)
+        for cid, meta in out.items():
+            m = _modul(cid)
+            meta[3] = "aus (Lesemodus)" if cid in aus else "stündlich" if m in std else "täglich nachts" if m in tag else meta[3]
+    return out
+
+
+def _roh() -> dict:
     out = {}
     for nr, (name, etappe, suite, geraet, thema) in STEPS.items():
         if geraet in (False, "beides"):
