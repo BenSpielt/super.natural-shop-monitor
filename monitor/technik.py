@@ -48,7 +48,8 @@ def run(shop: Shop) -> Result:
             res.add("HOCH", "Erreichbarkeit", f"404-Seite liefert Serverfehler ({sf})", shop.url(p), f"HTTP {r.status_code}")
 
     # --- Debug-/Systempfade ------------------------------------------------------
-    for p in tc.get("debug_pfade", DEBUG_PFADE):
+    # Im Lesemodus aus: Abrufe wie /.env oder /.git sehen im Server-Log aus wie ein Angriff und lösen die Firewall aus.
+    for p in ([] if shop.lesemodus else tc.get("debug_pfade", DEBUG_PFADE)):
         r, _, err = shop.get(sess, p, allow_redirects=False)
         if r is not None and r.status_code == 200 and len(r.content) > 0 and "<html" not in r.text[:500].lower():
             res.add("KRITISCH", "Sicherheit", f"Systempfad öffentlich erreichbar: {p}", shop.url(p),

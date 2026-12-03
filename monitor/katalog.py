@@ -131,7 +131,7 @@ STEP_MODUL.update({n: "kaufprozess" for n in ("27", "28", "29", "30", "31", "32"
 CHECK_MODUL = {"S06": "seo", "S07": "seo", "S08": "seo", "S09": "seo", "S10": "seo", "S11": "seo",
                "G01": "pagespeed", "G02": "pagespeed", "G03": "pagespeed"}
 # Schritte, die im Lesemodus bewusst nicht laufen, weil sie im Shop etwas anlegen (Warenkorb, Gutschein)
-LESEN_NICHT = {"J10", "J11", "J24", "J33", "J34", "J35"}
+LESEN_NICHT = {"J10", "J11", "J24", "J33", "J34", "J35", "R02"}
 
 
 def _modul(cid: str) -> str:
@@ -153,7 +153,9 @@ def abgeschaltet(lm: dict | None) -> dict:
     laeuft = set(lm.get("stuendlich") or []) | set(lm.get("taeglich") or []) | {"metrics"}
     aus = {}
     for cid in _roh():
-        if cid in LESEN_NICHT:
+        if cid == "R02":
+            aus[cid] = "im Lesemodus aus: Abrufe von Systempfaden (/.env, /.git) sehen im Server-Log wie ein Angriff aus"
+        elif cid in LESEN_NICHT:
             aus[cid] = "im Lesemodus aus: würde einen Test-Warenkorb im Shop anlegen"
         elif _modul(cid) not in laeuft:
             aus[cid] = ("im Lesemodus aus: Klicktest im Browser würde den Bot-Schutz auslösen" if _modul(cid) == "browser"
