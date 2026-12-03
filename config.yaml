@@ -107,7 +107,7 @@ technik:
 # Alle Kategorien aus der Hauptnavigation werden automatisch gefunden und gezählt (alle Seiten).
 # Einbruch je Kategorie: -30 % = HOCH, -60 % = KRITISCH (änderbar unter metrics.rules.kategorie).
 kategorien:
-  alle_x_stunden: 3       # Zählung im stündlichen Lauf nur alle 3 Stunden (spart GitHub-Minuten)
+  alle_x_stunden: 24      # Schonbetrieb bis Januar: Kategorien + alle Produktseiten nur 1x täglich (nachts ca. 1:17 Uhr). Vorher: 3
   max_seiten: 15          # je Kategorie höchstens so viele Listing-Seiten zählen
   max: 120                # höchstens so viele Kategorien
   immer: []               # zusätzliche Kategorien, die nicht im Menü stehen, z. B. { name: "Sale", path: "/de-de/Sale/" }

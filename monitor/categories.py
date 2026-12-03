@@ -117,9 +117,9 @@ def run(shop: Shop) -> Result:
     cc = shop.cfg.get("kategorien") or {}
     # spart GitHub-Minuten: geplante Läufe zählen nur alle X Stunden
     import os
-    from datetime import datetime, timezone
+    from datetime import datetime, timedelta, timezone
     every = int(cc.get("alle_x_stunden", 1) or 1)
-    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and datetime.now(timezone.utc).hour % every:
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and (datetime.now(timezone.utc) - timedelta(minutes=17)).hour % every:  # GitHub startet oft verspätet
         return res
     box = shop.cfg.get("journey", {}).get("selectors", {}).get("product_box", ".product-box")
     sess = shop.session()
