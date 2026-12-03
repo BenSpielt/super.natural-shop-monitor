@@ -28,7 +28,7 @@ lesemodus:
     navigation.max_links: 80
 
 # Fehlersuche (nur manuelle Läufe): z. B. ["browser"] = nur dieses Modul, nichts speichern. Leer lassen im Normalbetrieb.
-debug_nur: []
+debug_nur: [pagespeed]
 start_date: "2026-12-02"
 
 shop:
