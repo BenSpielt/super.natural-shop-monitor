@@ -116,10 +116,17 @@ def run(shop: Shop) -> Result:
             if sfx == "d":
                 _a11y(shop, res, page, bc)
             sparen[0] = True
-            _menu_test(shop, res, page, bc, label, sfx)
-            _mehr_laden(shop, res, page, bc, label, sfx)
-            _wishlist_test(shop, res, page, bc, label, sfx)
-            _buy_test(shop, res, page, bc, label, sfx)
+            for test, nrs in ((_menu_test, ("22",)), (_mehr_laden, ("19",)), (_wishlist_test, ("23", "25")), (_buy_test, ("15", "24"))):
+                vorher = len(res.findings)
+                test(shop, res, page, bc, label, sfx)
+                # Klicktests können am Bot-Schutz oder an Ladezeiten scheitern: ein Fehler zählt erst nach dem zweiten Versuch
+                if any(st[0] in {n + sfx for n in nrs} and st[2] is False for st in res.steps):
+                    del res.findings[vorher:]
+                    page.wait_for_timeout(int(1000 * bc.get("wiederholung_warten_s", 25)))
+                    test(shop, res, page, bc, label, sfx)
+                    for i, st in enumerate(res.steps):
+                        if st[0] in {n + sfx for n in nrs} and st[2] is False:
+                            res.steps[i] = (st[0], st[1], st[2], (st[3] + " (auch im 2. Versuch)")[:300])
             ctx.close()
             if sfx == "d":
                 time.sleep(bc.get("pause_zwischen_geraeten_s", 40))
