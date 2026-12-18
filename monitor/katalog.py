@@ -204,7 +204,9 @@ def _zugehoerig(res, cid: str, detail: str) -> list:
     if len(kand) <= 4:
         return kand
     d = (detail or "").lower()
-    return [f for f in kand if f.title[:30].lower() in d or any(w in d for w in re.findall(r"„([^“]{3,})“", f.title.lower()))]
+    return [f for f in kand if (len(f.title) >= 12 and f.title[:30].lower() in d)
+            or (f.detail and len(f.detail) >= 20 and f.detail[:40].lower() in d)
+            or any(w in d for w in re.findall(r"„([^“]{3,})“", f.title.lower()))]
 
 
 def build(res, module: set[str]) -> list[dict]:
