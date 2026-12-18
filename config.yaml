@@ -37,6 +37,14 @@ shop:
   user_agent: "SuperNatural-ShopMonitor/1.0 (+mailto:shop@supernatural-merino.com)"
   timeout_s: 20
 
+# --- Kurze Aussetzer --------------------------------------------------------
+# Antwortet eine Seite mit Serverfehler (z. B. 502) oder gar nicht, wird sie nach 10 s und nach weiteren 30 s
+# nochmal abgerufen. Erst wenn sie dann immer noch nicht geht, gibt es einen Befund. So entstehen keine Fehlalarme,
+# wenn der Shop kurz hängt (Update, Cache). Fallen mehr als 5 Seiten so aus, ist es ein echter Ausfall: dann wird nicht mehr gewartet.
+serverfehler:
+  nochmal_nach_s: [10, 30]
+  ausfall_ab_seiten: 5
+
 # --- Schwellen ----------------------------------------------------------
 thresholds:
   slow_warn_s: 3.0        # langsamer als das = NIEDRIG

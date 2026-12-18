@@ -143,6 +143,13 @@ class Shop:
         self.gesperrt = ""          # gesetzt, sobald der Bot-Schutz antwortet: danach keine Abrufe mehr
         self._takt = threading.Lock()
         self._naechster = 0.0
+        # Kurze Aussetzer (Serverfehler 5xx, Timeout) nicht sofort als Fehler werten: nach einer Pause nochmal abrufen.
+        # Erst was auch beim letzten Versuch scheitert, zählt. Bei einem echten Ausfall (viele Seiten) wird nicht mehr gewartet.
+        se = cfg.get("serverfehler") or {}
+        self.nochmal_nach_s = [float(x) for x in se.get("nochmal_nach_s", [10, 30])]
+        self.max_ausfaelle = int(se.get("ausfall_ab_seiten", 5))
+        self.ausfaelle = 0
+        self.zaehler["vorübergehend"] = 0
 
     def url(self, path: str) -> str:
         if path.startswith("http"):
@@ -165,7 +172,31 @@ class Shop:
         return sess
 
     def get(self, sess, path, **kw):
-        """GET mit Zeitmessung. Gibt (response|None, sekunden, fehlertext|None)."""
+        """GET mit Zeitmessung. Gibt (response|None, sekunden, fehlertext|None).
+        Interne Seiten mit Serverfehler oder Timeout werden nach einer Pause erneut abgerufen."""
+        r, secs, err = self._get_einmal(sess, path, **kw)
+        if not self.is_internal(self.url(path)) or not self.nochmal_nach_s:
+            return r, secs, err
+        fehlversuche = 0
+        for pause in self.nochmal_nach_s:
+            if not self._serverfehler(r, err) or self.gesperrt or self.ausfaelle >= self.max_ausfaelle:
+                break
+            fehlversuche += 1
+            time.sleep(pause)
+            r, secs, err = self._get_einmal(sess, path, **kw)
+            if not self._serverfehler(r, err):
+                # nur ein Aussetzer: zählt nicht in die Fehlerquote des Laufs
+                self.zaehler["vorübergehend"] += 1
+                self.zaehler["fehler"] -= fehlversuche
+        if self._serverfehler(r, err):
+            self.ausfaelle += 1
+        return r, secs, err
+
+    @staticmethod
+    def _serverfehler(r, err) -> bool:
+        return (r is None and bool(err) and not err.startswith("übersprungen")) or (r is not None and r.status_code >= 500)
+
+    def _get_einmal(self, sess, path, **kw):
         kw.setdefault("timeout", self.timeout)
         intern = self.is_internal(self.url(path))
         if intern and self.gesperrt:

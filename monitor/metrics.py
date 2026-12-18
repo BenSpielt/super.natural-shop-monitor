@@ -70,6 +70,7 @@ METRICS = {
     "seitengewicht_mb":       ("Seitengewicht mobil (schwerste Seite)", "MB", "Performance", None),
     "a11y_probleme":          ("Barrierefreiheit: schwere Problemstellen", "", "Kaufprozess & Usability", None),
     "nav_links_ok":           ("Menü-Links erreichbar", "", "Kaufprozess & Usability", None),
+    "aussetzer":              ("Kurze Server-Aussetzer (beim 2. Versuch OK)", "", "Erreichbarkeit & Technik", None),
     "seo_text_kategorien_ok": ("Kategorien mit SEO-Text", "", "SEO", None),
 }
 

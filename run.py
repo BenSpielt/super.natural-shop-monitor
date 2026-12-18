@@ -147,7 +147,9 @@ def main():
     total.stats["pruefungen"] = katalog.build(total, gelaufen)
     total.stats["gelaufen"] = sorted(gelaufen)
     total.stats["lesemodus"] = lm if shop.lesemodus else {}
-    print(f"Abrufe beim Shop: {shop.zaehler['requests']}")
+    print(f"Abrufe beim Shop: {shop.zaehler['requests']}"
+          + (f" · {shop.zaehler['vorübergehend']} kurze Aussetzer, beim erneuten Versuch OK" if shop.zaehler["vorübergehend"] else ""))
+    total.stats["aussetzer"] = shop.zaehler["vorübergehend"]
     if debug:
         for st_ in sorted(total.steps):
             print("SCHRITT", st_[0], "OK" if st_[2] is True else "FEHLER" if st_[2] is False else st_[2], "|", st_[3])
