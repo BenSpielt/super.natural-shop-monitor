@@ -196,13 +196,26 @@ def _roh() -> dict:
     return out
 
 
+def _zugehoerig(res, cid: str, detail: str) -> list:
+    """Befunde, die zu einer Prüfung bzw. einem Journey-Schritt gehören (gleiches Modul).
+    Bei vielen Befunden im Modul nur die, deren Titel im Detail-Text vorkommt, damit nichts Fremdes verlinkt wird."""
+    modul = _modul(cid)
+    kand = [f for f in res.findings if f.severity != "INFO" and f.modul == modul]
+    if len(kand) <= 4:
+        return kand
+    d = (detail or "").lower()
+    return [f for f in kand if f.title[:30].lower() in d or any(w in d for w in re.findall(r"„([^“]{3,})“", f.title.lower()))]
+
+
 def build(res, module: set[str]) -> list[dict]:
-    """Zeilen dieses Laufs: [{id, ergebnis, detail}] – nur Prüfungen, die in diesem Lauf wirklich liefen."""
+    """Zeilen dieses Laufs: [{id, ergebnis, detail, befunde}] – nur Prüfungen, die in diesem Lauf wirklich liefen.
+    befunde = Fingerprints der zugehörigen Befunde, damit das Dashboard vom Fehler zur Beschreibung springen kann."""
     rows = {}
     for nr, _name, ok, detail in res.steps:
-        rows["J" + str(nr)] = (_erg(ok), detail)
+        cid = "J" + str(nr)
+        rows[cid] = (_erg(ok), detail, _zugehoerig(res, cid, detail) if _erg(ok) in ("FEHLER", "HINWEIS") else [])
     for cid, (ok, detail) in res.checks.items():
-        rows[cid] = (_erg(ok), detail)
+        rows[cid] = (_erg(ok), detail, _zugehoerig(res, cid, detail) if _erg(ok) in ("FEHLER", "HINWEIS") else [])
     for cid, _t, _b, _n, _s, modul, rx in BEFUND_REGELN:
         if modul not in module:
             continue
@@ -210,9 +223,11 @@ def build(res, module: set[str]) -> list[dict]:
             continue  # Kategorien-Zählung läuft nur alle paar Stunden
         treffer = [f for f in res.findings if re.search(rx, f"{f.check}: {f.title}")]
         if not treffer:
-            rows[cid] = ("OK", "")
+            rows[cid] = ("OK", "", [])
         else:
             nur_niedrig = all(f.severity in ("NIEDRIG", "INFO") for f in treffer)
             rows[cid] = ("HINWEIS" if nur_niedrig else "FEHLER",
-                         treffer[0].title + (f" (+{len(treffer) - 1} weitere)" if len(treffer) > 1 else ""))
-    return [{"id": k, "ergebnis": v[0], "detail": v[1]} for k, v in rows.items()]
+                         treffer[0].title + (f" (+{len(treffer) - 1} weitere)" if len(treffer) > 1 else ""), treffer)
+    return [{"id": k, "ergebnis": v[0], "detail": v[1],
+             "befunde": " ¦ ".join(dict.fromkeys(f.fingerprint for f in v[2] if f.severity != "INFO"))[:2000]}
+            for k, v in rows.items()]

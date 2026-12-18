@@ -31,12 +31,12 @@ TABS = {
     "Verlauf": ["Zeitpunkt", "Suite", "Kennzahl", "Wert"],
     "Läufe": ["Zeitpunkt", "Suite", "Ergebnis", "Kritisch", "Hoch", "Mittel", "Niedrig", "Dauer s", "Report"],
     "Befunde": ["Suite", "Stufe", "Thema", "Prüfung", "Befund", "URL", "Detail", "To-do", "Seit", "Fingerprint", "Modul"],
-    "Journey": ["Nr", "Schritt", "Ergebnis", "Detail", "Suite", "Stand", "Vorher", "Vorher Stand"],
+    "Journey": ["Nr", "Schritt", "Ergebnis", "Detail", "Suite", "Stand", "Vorher", "Vorher Stand", "Befunde"],
     "Behoben": ["Suite", "Stufe", "Thema", "Befund", "URL", "Seit", "Behoben am", "Fingerprint"],
     "Erreichbarkeit": ["Gruppe", "Name", "URL", "HTTP", "OK", "Detail", "Stand"],
     "Referenz": ["Schlüssel", "Wert", "Hash", "Stand"],
     "Screenshots": ["Fingerprint", "Bild", "Seite", "Stand"],
-    "Prüfungen": ["ID", "Thema", "Bereich", "Prüfung", "Ergebnis", "Detail", "Häufigkeit", "Stand", "Vorher", "Vorher Stand"],
+    "Prüfungen": ["ID", "Thema", "Bereich", "Prüfung", "Ergebnis", "Detail", "Häufigkeit", "Stand", "Vorher", "Vorher Stand", "Befunde"],
 }
 KEEP_DAYS = {"Tageswerte": 120, "Verlauf": 8, "Läufe": 30, "Behoben": 14}
 
@@ -210,11 +210,12 @@ def publish(store, suite, values, status, res, started, report_url="", now=None)
     jalt = [r[:2] + ["nicht prüfbar", aus["J" + str(r[0]).zfill(2)]] + r[4:] if ("J" + str(r[0]).zfill(2)) in aus else r for r in jalt]
     jprev = {str(r[0]).zfill(2): r for r in jalt if r}
     jr = [r for r in jalt if r and str(r[0]).zfill(2) not in steps]
+    zu_befunden = {r["id"]: r.get("befunde", "") for r in res.stats.get("pruefungen") or []}
     for nr, name, ok, detail in res.steps:
         p = jprev.get(str(nr).zfill(2))
         vw, vs = (p[2], p[5]) if p and len(p) >= 6 else ("", "")
         jr.append([nr, name, "OK" if ok is True else "FEHLER" if ok is False else "HINWEIS" if ok == "hinweis" else "nicht prüfbar", detail, suite, stamp,
-                   vw, vs])
+                   vw, vs, zu_befunden.get("J" + str(nr), "")])
     jr.sort(key=lambda r: str(r[0]).zfill(2))
 
     # Läufe
@@ -270,13 +271,13 @@ def publish(store, suite, values, status, res, started, report_url="", now=None)
             continue
         p = palt.get(cid)
         vw, vs = (p[4], p[7]) if p and len(p) >= 8 and str(p[4]) != "nicht geprüft" else ("", "")
-        palt[cid] = [cid, *kat[cid][:3], row["ergebnis"], row["detail"], kat[cid][3], stamp, vw, vs]
+        palt[cid] = [cid, *kat[cid][:3], row["ergebnis"], row["detail"], kat[cid][3], stamp, vw, vs, row.get("befunde", "")]
     for cid, grund in aus.items():
         if cid in kat:
-            palt[cid] = [cid, *kat[cid][:3], "nicht geprüft", grund, kat[cid][3], "", "", ""]
+            palt[cid] = [cid, *kat[cid][:3], "nicht geprüft", grund, kat[cid][3], "", "", "", ""]
     for cid, meta in kat.items():
         if cid not in palt:
-            palt[cid] = [cid, *meta[:3], "nicht geprüft", "läuft " + meta[3] + ", noch kein Ergebnis", meta[3], "", "", ""]
+            palt[cid] = [cid, *meta[:3], "nicht geprüft", "läuft " + meta[3] + ", noch kein Ergebnis", meta[3], "", "", "", ""]
         else:   # Namen/Thema aus dem Katalog aktuell halten
             palt[cid][1:4] = meta[:3]
             palt[cid][6] = meta[3]
