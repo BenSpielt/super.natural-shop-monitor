@@ -3,7 +3,13 @@ name: Shop-Monitor täglich (Crawl + Browser + Core Web Vitals)
 on:
   schedule:
     - cron: "43 4 * * *"      # 04:43 UTC = 05:43 Uhr Winterzeit / 06:43 Sommerzeit
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Welche Prüfung (daily = alles Nächtliche, pagespeed = nur PageSpeed)"
+        default: daily
+        type: choice
+        options: [daily, pagespeed]
 
 permissions:
   contents: read
@@ -37,5 +43,5 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
           ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
-        run: python run.py --suite daily
+        run: python run.py --suite "${{ inputs.suite || 'daily' }}"
       # Keine Report-Artefakte: im öffentlichen Repo wären sie für alle herunterladbar.

@@ -36,6 +36,7 @@ TABS = {
     "Erreichbarkeit": ["Gruppe", "Name", "URL", "HTTP", "OK", "Detail", "Stand"],
     "Referenz": ["Schlüssel", "Wert", "Hash", "Stand"],
     "Screenshots": ["Fingerprint", "Bild", "Seite", "Stand"],
+    "Pagespeed": ["Gerät", "Seite", "URL", "Bereich", "Messwert", "Wert", "Einheit", "Bewertung", "Gut %", "Mittel %", "Schlecht %", "Stand"],
     "Prüfungen": ["ID", "Thema", "Bereich", "Prüfung", "Ergebnis", "Detail", "Häufigkeit", "Stand", "Vorher", "Vorher Stand", "Befunde"],
 }
 KEEP_DAYS = {"Tageswerte": 120, "Verlauf": 8, "Läufe": 30, "Behoben": 14}
@@ -285,6 +286,8 @@ def publish(store, suite, values, status, res, started, report_url="", now=None)
     pr = sorted(palt.values(), key=lambda r: (thema_pos.get(str(r[1]), 9), str(r[2]), str(r[0])))
 
     tabs_extra = {"Prüfungen": pr}
+    if res.stats.get("psi_rows"):
+        tabs_extra["Pagespeed"] = [r + [stamp] for r in res.stats["psi_rows"]]
     if res.stats.get("referenz_rows"):
         tabs_extra["Referenz"] = [r + [stamp] for r in res.stats["referenz_rows"]]
     store.write_all({**tabs_extra, "Erreichbarkeit": er, "Status": st, "Tageswerte": tw, "Verlauf": verlauf, "Läufe": laeufe, "Befunde": bef, "Journey": jr,

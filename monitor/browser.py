@@ -586,12 +586,13 @@ def _pagespeed(shop: Shop, res: Result, bc: dict | None = None):
     pdp = (bc or {}).get("buy_test_pdp") or ""
     seiten = [("G01", "Startseite", shop.locale + "/"), ("G02", "Kategorie", kat), ("G03", "Produktseite", pdp)]
     domain_stat: dict = {}
+    roh: dict = {}   # (gerät, seite) -> Antwort von Google, für den Bericht im Stil von PageSpeed Insights
     for cid, typ, path in seiten:
         if not path:
             res.check(cid, None, "keine Seite konfiguriert")
             continue
         url = shop.url(path)
-        params = {"url": url, "strategy": "mobile", "category": "performance"}
+        params = {"url": url, "strategy": "mobile", "category": "performance", "locale": "de"}
         if key:
             params["key"] = key
         try:
@@ -604,6 +605,7 @@ def _pagespeed(shop: Shop, res: Result, bc: dict | None = None):
             res.check(cid, None, ("Google hat die Abfrage abgelehnt (ohne Schlüssel gedrosselt): Secret PSI_API_KEY anlegen"
                                   if not key else "Google-Fehler: " + str(data["error"].get("message", ""))[:120]))
             continue
+        roh[("Mobil", typ)] = (url, data)
         le = data.get("loadingExperience") or {}
         domain_daten = bool(le.get("origin_fallback"))  # Seite hat zu wenig Besucher -> Google liefert Werte der ganzen Domain
         if not domain_daten and not le.get("metrics"):
@@ -706,3 +708,80 @@ def _pagespeed(shop: Shop, res: Result, bc: dict | None = None):
                     url, detail[:300], "Bilder (WebP/AVIF, feste Maße), Skripte/Plugins reduzieren. Mit Agentur priorisieren.")
         else:
             res.ok("Performance", f"Ladezeit ok: {path} ({grund or 'Werte im grünen Bereich'})")
+
+    # Computer-Ansicht dazu holen (nur für den Bericht, ohne eigene Befunde) und alles als Tabelle ablegen
+    for cid, typ, path in seiten:
+        if not path or ("Mobil", typ) not in roh:
+            continue
+        url = shop.url(path)
+        params = {"url": url, "strategy": "desktop", "category": "performance", "locale": "de"}
+        if key:
+            params["key"] = key
+        try:
+            d = requests.get("https://www.googleapis.com/pagespeedonline/v5/runPagespeed", params=params, timeout=120).json()
+            if "error" not in d:
+                roh[("Computer", typ)] = (url, d)
+        except Exception:  # noqa: BLE001
+            pass
+    if roh:
+        res.stats["psi_rows"] = psi_tabelle(roh)
+
+
+
+# --- Bericht im Stil von PageSpeed Insights -------------------------------------------------------
+PSI_FELD = [("LARGEST_CONTENTFUL_PAINT_MS", "LCP", "ms"), ("INTERACTION_TO_NEXT_PAINT", "INP", "ms"),
+            ("CUMULATIVE_LAYOUT_SHIFT_SCORE", "CLS", ""), ("FIRST_CONTENTFUL_PAINT_MS", "FCP", "ms"),
+            ("EXPERIMENTAL_TIME_TO_FIRST_BYTE", "TTFB", "ms")]
+PSI_LABOR = [("first-contentful-paint", "FCP", "ms"), ("largest-contentful-paint", "LCP", "ms"),
+             ("total-blocking-time", "TBT", "ms"), ("cumulative-layout-shift", "CLS", ""), ("speed-index", "SI", "ms")]
+PSI_KAT = {"FAST": "gut", "AVERAGE": "mittel", "SLOW": "schlecht"}
+
+
+def _psi_feld(gerat, seite, url, bereich, le) -> list:
+    rows = []
+    for key, kurz, einheit in PSI_FELD:
+        m = (le.get("metrics") or {}).get(key)
+        if not m or m.get("percentile") is None:
+            continue
+        wert = m["percentile"] / 100 if kurz == "CLS" else m["percentile"]
+        ds = [round(100 * float(x.get("proportion", 0)), 1) for x in (m.get("distributions") or [])][:3]
+        ds += [""] * (3 - len(ds))
+        rows.append([gerat, seite, url, bereich, kurz, wert, einheit, PSI_KAT.get(m.get("category"), ""), *ds])
+    if rows:
+        rows.append([gerat, seite, url, bereich, "Bewertung", "", "", PSI_KAT.get(le.get("overall_category"), ""), "", "", ""])
+    return rows
+
+
+def psi_tabelle(roh: dict) -> list:
+    """Zeilen für den Tab „Pagespeed“: Nutzerdaten (Seite und ganzer Shop), Labortest und die größten Chancen."""
+    out, ursprung = [], set()
+    for (gerat, seite), (url, d) in roh.items():
+        le = d.get("loadingExperience") or {}
+        if le.get("metrics") and not le.get("origin_fallback"):
+            out += _psi_feld(gerat, seite, url, "Nutzer: diese URL", le)
+        ole = d.get("originLoadingExperience") or {}
+        if ole.get("metrics") and gerat not in ursprung:
+            ursprung.add(gerat)
+            out += _psi_feld(gerat, "Ganzer Shop", ole.get("id") or url, "Nutzer: Ursprung", ole)
+        lh = d.get("lighthouseResult") or {}
+        a = lh.get("audits") or {}
+        score = ((lh.get("categories") or {}).get("performance") or {}).get("score")
+        if score is not None:
+            out.append([gerat, seite, url, "Labor", "Score", round(score * 100), "/100",
+                        "gut" if score >= 0.9 else "mittel" if score >= 0.5 else "schlecht", "", "", ""])
+        for aid, kurz, einheit in PSI_LABOR:
+            x = a.get(aid) or {}
+            if x.get("numericValue") is None:
+                continue
+            sc = x.get("score")
+            bew = "" if sc is None else "gut" if sc >= 0.9 else "mittel" if sc >= 0.5 else "schlecht"
+            out.append([gerat, seite, url, "Labor", kurz, round(x["numericValue"], 3 if kurz == "CLS" else 0), einheit, bew, "", "", ""])
+        chancen = []
+        for aid, x in a.items():
+            det = x.get("details") or {}
+            spar = det.get("overallSavingsMs") or (x.get("metricSavings") or {}).get("LCP") or 0
+            if x.get("score") is not None and x.get("score") < 0.9 and spar and spar >= 100:
+                chancen.append((spar, x.get("title") or aid, x.get("displayValue") or ""))
+        for spar, titel, anzeige in sorted(chancen, reverse=True)[:6]:
+            out.append([gerat, seite, url, "Chance", titel[:150], round(spar), "ms", anzeige[:80], "", "", ""])
+    return out
