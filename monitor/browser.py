@@ -779,7 +779,8 @@ def psi_tabelle(roh: dict) -> list:
         chancen = []
         for aid, x in a.items():
             det = x.get("details") or {}
-            spar = det.get("overallSavingsMs") or (x.get("metricSavings") or {}).get("LCP") or 0
+            ms = x.get("metricSavings") or {}
+            spar = det.get("overallSavingsMs") or max([ms.get(k) or 0 for k in ("LCP", "FCP", "TBT")] or [0])
             if x.get("score") is not None and x.get("score") < 0.9 and spar and spar >= 100:
                 chancen.append((spar, x.get("title") or aid, x.get("displayValue") or ""))
         for spar, titel, anzeige in sorted(chancen, reverse=True)[:6]:
