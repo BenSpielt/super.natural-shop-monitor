@@ -57,10 +57,15 @@ def discover(shop: Shop, sess) -> list[tuple[str, str]]:
 
 
 def count_products(shop: Shop, sess, path: str, box: str, max_pages: int, pdps: dict | None = None,
-                   label: str = "") -> tuple[int | None, str]:
-    """Zählt Produktboxen über alle Seiten. (anzahl|None, fehler). Sammelt nebenbei die Produkt-URLs in `pdps`."""
+                   label: str = "", abgeschnitten: set | None = None) -> tuple[int | None, str]:
+    """Zählt Produktboxen über alle Seiten. (anzahl|None, fehler). Sammelt nebenbei die Produkt-URLs in `pdps`.
+    Stößt die Zählung an max_pages, kommt der Pfad in `abgeschnitten` (Zahl ist dann zu niedrig)."""
     total, first_prev = 0, None
-    for p in range(1, max_pages + 1):
+    for p in range(1, max_pages + 2):
+        if p > max_pages:
+            if abgeschnitten is not None:
+                abgeschnitten.add(path)
+            break
         url = path if p == 1 else f"{path}?p={p}"
         r, _, err = shop.get(sess, url)
         if err or r is None or r.status_code >= 400:
@@ -128,10 +133,17 @@ def run(shop: Shop) -> Result:
         res.add("MITTEL", "Kategorie", "Keine Kategorien in der Navigation gefunden", shop.url(shop.locale + "/"), "",
                 "Navigation/Theme geändert? Selektor in config.yaml (kategorien.nav_selector) prüfen.")
         return res
-    max_pages = cc.get("max_seiten", 15)
+    max_pages = cc.get("max_seiten", 40)
     pdps = {}
+    abgeschnitten = set()
     with ThreadPoolExecutor(max_workers=shop.cfg.get("crawl", {}).get("workers", 2)) as ex:
-        counts = list(ex.map(lambda c: (c, *count_products(shop, sess, c[1], box, max_pages, pdps, c[0])), cats))
+        counts = list(ex.map(lambda c: (c, *count_products(shop, sess, c[1], box, max_pages, pdps, c[0], abgeschnitten)), cats))
+    if abgeschnitten:
+        res.add("NIEDRIG", "Monitor", f"Zählung bei {len(abgeschnitten)} Kategorien nach {max_pages} Seiten abgebrochen", "",
+                ", ".join(sorted(abgeschnitten))[:300], "In config.yaml kategorien.max_seiten erhöhen, sonst sind die Zahlen zu niedrig.")
+    if len(cats) >= cc.get("max", 120):
+        res.add("NIEDRIG", "Monitor", f"Mehr als {cc.get('max', 120)} Kategorien im Menü: nicht alle gezählt", "", "",
+                "In config.yaml kategorien.max erhöhen.")
     result = {}
     erreich = []
     for (name, path), n, err in counts:
@@ -152,7 +164,19 @@ def run(shop: Shop) -> Result:
     # --- Produktseiten (PDPs): jede in den Kategorien verlinkte Produktseite einmal aufrufen
     pc = cc.get("produktseiten") or {}
     if pc.get("pruefen", True) and pdps:
-        checked = check_pdps(shop, sess, pdps, pc.get("workers", 4), pc.get("max", 3000))
+        # Alle gefundenen Produktseiten prüfen. Sind es mehr als das Limit, jede Nacht einen anderen Ausschnitt (rotierend).
+        alle = sorted(pdps)
+        limit = int(pc.get("max", 3000))
+        res.stats["pdp_gefunden"] = len(alle)
+        if len(alle) > limit:
+            import datetime as _dt
+            start = (_dt.date.today().toordinal() * limit) % len(alle)
+            auswahl = (alle[start:] + alle[:start])[:limit]
+            res.ok("Erreichbarkeit & Technik", f"Produktseiten: {limit} von {len(alle)} geprüft (rotierend, "
+                   f"alle {-(-len(alle) // limit)} Nächte komplett)")
+        else:
+            auswahl = alle
+        checked = check_pdps(shop, sess, {u: pdps[u] for u in auswahl}, pc.get("workers", 4), limit)
         blockiert = [u for u, st, _, _ in checked if st in (403, 429)]
         bad = [(u, st, err) for u, st, err, _ in checked if (st is None or st >= 400) and st not in (403, 429)]
         res.stats["pdp_gesamt"] = len(checked) - len(blockiert)

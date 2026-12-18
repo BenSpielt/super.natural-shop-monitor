@@ -178,7 +178,10 @@ def run(shop: Shop) -> Result:
         res.ok("Kaufprozess & Usability", f"{len(extra_rows)} zusätzliche interne Links geprüft")
     res.stats.update({"crawl_urls": len(rows), "crawl_extra_links": len(extra_rows),
                       "crawl_ok": ok200, "crawl_oos": len(oos), "crawl_duration_s": round(time.time() - t0),
-                      "crawl_ok_quote": round(100 * ok200 / len(rows), 1) if rows else 0,
+                      # ohne Fehler = 200 oder Weiterleitung. Weiterleitungen sind ein SEO-Hinweis, aber kein Ausfall;
+                      # wegen der rotierenden Stichprobe würde eine reine 200-Quote von Tag zu Tag springen.
+                      "crawl_ok_quote": round(100 * (ok200 + len(groups.get("sm_redirect", []))) / len(rows), 1) if rows else 0,
+                      "crawl_weiterleitungen": len(groups.get("sm_redirect", [])),
                       "crawl_404": len(groups.get("sm_404", [])), "crawl_5xx": len(groups.get("sm_5xx", [])),
                       "crawl_links_kaputt": len(groups.get("link_broken", [])),
                       "crawl_blockiert": len(groups.get("blocked", [])), "crawl_langsam": len(groups.get("slow", [])),

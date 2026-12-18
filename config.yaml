@@ -22,7 +22,7 @@ lesemodus:
     crawl.rotieren: true
     crawl.max_extra_links: 150
     crawl.workers: 1
-    kategorien.produktseiten.max: 300
+    kategorien.produktseiten.max: 1000   # alle Produktseiten jede Nacht (Zahl ist dynamisch; bei mehr wird rotiert)
     kategorien.produktseiten.workers: 1
     kategorien.alle_x_stunden: 1    # läuft im Lesemodus ohnehin nur im nächtlichen Lauf
     navigation.max_links: 80
@@ -138,7 +138,7 @@ technik:
 # Einbruch je Kategorie: -30 % = HOCH, -60 % = KRITISCH (änderbar unter metrics.rules.kategorie).
 kategorien:
   alle_x_stunden: 24      # Schonbetrieb bis Januar: Kategorien + alle Produktseiten nur 1x täglich (nachts ca. 1:17 Uhr). Vorher: 3
-  max_seiten: 15          # je Kategorie höchstens so viele Listing-Seiten zählen
+  max_seiten: 40          # je Kategorie höchstens so viele Listing-Seiten zählen (wird es erreicht, kommt ein Hinweis)
   max: 120                # höchstens so viele Kategorien
   immer: []               # zusätzliche Kategorien, die nicht im Menü stehen, z. B. { name: "Sale", path: "/de-de/Sale/" }
   ignorieren: []          # Pfade, die nicht gezählt werden sollen
